@@ -436,7 +436,12 @@ function frame(now: number) {
       const detection = tracker.detect(now);
       currentGesture = detection.input;
       gestureBadge.textContent = MODE_GESTURE_LABELS[currentGesture];
-      if (detection.spread !== null && !activePhotoId) {
+      const gesture = gestureState.update(currentGesture, now);
+      if (
+        detection.spread !== null &&
+        gestureState.getDebug().stable === "doubleOpen" &&
+        !activePhotoId
+      ) {
         scene.setDispersion(detection.spread);
         const spreadMode: SceneMode =
           detection.spread < 0.14
@@ -446,7 +451,6 @@ function frame(now: number) {
               : "scatter";
         if (spreadMode !== mode) setMode(spreadMode, false);
       }
-      const gesture = gestureState.update(currentGesture, now);
       if (gesture) handleGesture(gesture, detection.pointer);
     }
     scene.update(delta, now / 1000);
