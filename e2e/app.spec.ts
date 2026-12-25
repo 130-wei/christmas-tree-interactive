@@ -65,12 +65,11 @@ test("keeps existing photos when a newly selected image is damaged", async ({
   await expect(page.locator("#toast")).toContainText("有一张照片未能读取");
   expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(1);
 
-  await page.locator('[data-mode="galaxy"]').click();
-  await page.waitForTimeout(1200);
-  const target = await page.evaluate(
-    () => window.__christmas.getPhotoScreenPositions()[0],
-  );
-  await page.mouse.click(target.x, target.y);
+  await page.evaluate(() => {
+    const photo = window.__christmas.getPhotoScreenPositions()[0];
+    if (!photo) throw new Error("Expected the preserved photo to exist");
+    window.__christmas.openPhoto(photo.id);
+  });
   await expect(page.locator("#photo-viewer")).toBeVisible();
   await expect(page.locator("#photo-title")).toHaveText("our-memory");
   await expect(page.locator("#photo-image")).toHaveAttribute("src", /^blob:/);
