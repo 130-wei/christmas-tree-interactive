@@ -1,0 +1,452 @@
+import "./style.css";
+import {
+  createIcons,
+  Sparkles,
+  ImagePlus,
+  VolumeX,
+  Volume2,
+  CircleHelp,
+  ScanFace,
+  ArrowUpRight,
+  ShieldCheck,
+  Trees,
+  Orbit,
+  Flower2,
+  Gift,
+  X,
+  Heart,
+  Hand,
+  Copy,
+  Vibrate,
+  Scissors,
+  Grip,
+  MousePointer2,
+} from "lucide";
+import { APP_CONFIG, MODE_GESTURE_LABELS } from "./config";
+import { GestureStateMachine } from "./gestures/stateMachine";
+import { PointerControls } from "./input/pointerControls";
+import { ChristmasScene } from "./scene/ChristmasScene";
+import { createPlaceholderPhotos } from "./scene/textures";
+import { AudioManager } from "./audio/AudioManager";
+import type { GestureInput, PhotoItem, SceneMode } from "./types";
+import type { HandTracker } from "./input/handTracker";
+
+const iconSet = {
+  Sparkles,
+  ImagePlus,
+  VolumeX,
+  Volume2,
+  CircleHelp,
+  ScanFace,
+  ArrowUpRight,
+  ShieldCheck,
+  Trees,
+  Orbit,
+  Flower2,
+  Gift,
+  X,
+  Heart,
+  Hand,
+  Copy,
+  Vibrate,
+  Scissors,
+  Grip,
+  MousePointer2,
+};
+const refreshIcons = () =>
+  createIcons({ icons: iconSet, attrs: { "stroke-width": 1.6 } });
+refreshIcons();
+
+function element<T extends HTMLElement>(id: string) {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing element #${id}`);
+  return node as T;
+}
+
+const app = element("app");
+const sceneContainer = element("scene");
+const cameraPanel = element("camera-panel");
+const cameraStatus = element("camera-status");
+const gestureBadge = element("gesture-badge");
+const photoViewer = element("photo-viewer");
+const letterOverlay = element("letter-overlay");
+const helpOverlay = element("help-overlay");
+const debugPanel = element("debug-panel");
+const photoInput = element<HTMLInputElement>("photo-input");
+const audio = new AudioManager();
+const gestureState = new GestureStateMachine();
+const scene = new ChristmasScene(sceneContainer);
+let photos = createPlaceholderPhotos();
+let userPhotoUrls: string[] = [];
+let mode: SceneMode = "tree";
+let tracker: HandTracker | null = null;
+let cameraActive = false;
+let cameraStarting = false;
+let cameraRequestId = 0;
+let activePhotoId: string | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let lastDetectionAt = 0;
+let lastDebugAt = 0;
+let lowFpsSince = 0;
+let degraded = false;
+let fps = 60;
+let currentGesture: GestureInput = "none";
+
+element("build-id").textContent = `BUILD ${APP_CONFIG.buildId}`;
+const debugEnabled = new URLSearchParams(location.search).get("debug") === "1";
+debugPanel.hidden = !debugEnabled;
+
+function showToast(message: string, duration = 2800) {
+  const toast = element("toast");
+  clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.classList.add("visible");
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), duration);
+}
+
+function startExperience() {
+  app.classList.add("is-immersive");
+}
+
+function setMode(nextMode: SceneMode) {
+  mode = nextMode;
+  scene.setMode(nextMode);
+  const label = APP_CONFIG.modeLabels[nextMode];
+  element("mode-index").textContent = label.index;
+  element("mode-label").textContent = label.label;
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-mode]")
+    .forEach((button) => {
+      const selected =
+        button.dataset.mode === nextMode ||
+        (button.dataset.mode === "tree" && nextMode === "scatter");
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+  const hints: Record<SceneMode, string> = {
+    tree: "张掌散开星光 · 比 V 变成花环 · 拖动可旋转",
+    scatter: "双手张掌进入星河 · 握拳回到圣诞树",
+    galaxy: "捏合照片光球打开回忆 · 也可以直接点击",
+    wreath: "握拳回到圣诞树 · 双手张掌进入星河",
+  };
+  element("gesture-hint").lastElementChild!.textContent = hints[nextMode];
+}
+
+function openPhoto(photoId: string) {
+  const photo = photos.find((item) => item.id === photoId);
+  if (!photo) return;
+  activePhotoId = photoId;
+  element<HTMLImageElement>("photo-image").src = photo.url;
+  element("photo-title").textContent = photo.title;
+  photoViewer.hidden = false;
+  element("photo-close").focus();
+}
+
+function closePhoto() {
+  photoViewer.hidden = true;
+  activePhotoId = null;
+}
+
+function handleGesture(
+  gesture: GestureInput,
+  pointer: { x: number; y: number } | null,
+) {
+  if (activePhotoId) {
+    if (gesture === "pinch") closePhoto();
+    else if (gesture === "fist") {
+      closePhoto();
+      setMode("tree");
+    }
+    return;
+  }
+  if (gesture === "open") setMode("scatter");
+  else if (gesture === "doubleOpen") setMode("galaxy");
+  else if (gesture === "v") setMode("wreath");
+  else if (gesture === "fist") setMode("tree");
+  else if (gesture === "pinch") {
+    if (mode !== "galaxy") {
+      showToast("先用双手张掌进入星河，再捏合照片光球");
+      return;
+    }
+    const photoId = pointer
+      ? scene.pickPhotoNormalized(pointer.x, pointer.y)
+      : undefined;
+    if (photoId) openPhoto(photoId);
+    else showToast("已识别捏合，请把手点移近一枚照片光球");
+  }
+}
+
+async function startCamera() {
+  if (cameraActive || cameraStarting) return;
+  const requestId = ++cameraRequestId;
+  cameraStarting = true;
+  startExperience();
+  if (!navigator.mediaDevices?.getUserMedia) {
+    cameraStarting = false;
+    showToast("当前浏览器无法使用摄像头，已为你保留触屏体验", 4200);
+    return;
+  }
+  cameraPanel.hidden = false;
+  cameraStatus.textContent = "正在准备手势模型与摄像头…";
+  gestureBadge.textContent = "正在加载";
+  const loadingNotice = setTimeout(() => {
+    if (!cameraActive)
+      cameraStatus.textContent =
+        "首次加载需要一些时间，也可以随时关闭并使用触屏";
+  }, 10000);
+  let nextTracker: HandTracker | null = null;
+  try {
+    const { HandTracker: Tracker } = await import("./input/handTracker");
+    nextTracker = new Tracker(
+      element<HTMLVideoElement>("camera-video"),
+      element<HTMLCanvasElement>("landmark-canvas"),
+    );
+    await nextTracker.start();
+    if (requestId !== cameraRequestId) {
+      nextTracker.stop();
+      return;
+    }
+    tracker = nextTracker;
+    cameraActive = true;
+    cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
+    showToast("手势魔法已开启，试试单手张掌");
+  } catch (error) {
+    nextTracker?.stop();
+    if (requestId !== cameraRequestId) return;
+    console.error("Camera initialization failed", error);
+    tracker = null;
+    cameraPanel.hidden = true;
+    showToast(
+      "暂时无法开启摄像头。你仍可通过拖动、点击和下方按钮完整体验",
+      5000,
+    );
+  } finally {
+    clearTimeout(loadingNotice);
+    if (requestId === cameraRequestId) cameraStarting = false;
+  }
+}
+
+function stopCamera() {
+  cameraRequestId += 1;
+  cameraStarting = false;
+  cameraActive = false;
+  tracker?.stop();
+  tracker = null;
+  cameraPanel.hidden = true;
+  currentGesture = "none";
+  gestureState.reset();
+}
+
+const pointerControls = new PointerControls(sceneContainer, {
+  onRotate: (x, y) => scene.rotate(x, y),
+  onZoom: (delta) => scene.zoom(delta),
+  onTap: (x, y) => {
+    const photoId = scene.pickPhoto(x, y);
+    if (photoId) openPhoto(photoId);
+  },
+  onInteraction: () => scene.pauseAutoRotate(),
+});
+
+document
+  .querySelectorAll<HTMLButtonElement>("[data-mode]")
+  .forEach((button) => {
+    button.addEventListener("click", () => {
+      startExperience();
+      setMode(button.dataset.mode as SceneMode);
+    });
+  });
+element("camera-button").addEventListener("click", startCamera);
+element("camera-close").addEventListener("click", stopCamera);
+element("explore-button").addEventListener("click", () => {
+  startExperience();
+  showToast("拖动旋转，滚轮或双指缩放，点击光球查看照片");
+});
+element("photo-close").addEventListener("click", closePhoto);
+photoViewer.addEventListener("click", (event) => {
+  if (event.target === photoViewer) closePhoto();
+});
+
+function showLetter() {
+  startExperience();
+  setMode("galaxy");
+  letterOverlay.hidden = false;
+  element("letter-return").focus();
+}
+function closeLetter() {
+  letterOverlay.hidden = true;
+}
+element("wish-button").addEventListener("click", showLetter);
+element("letter-close").addEventListener("click", closeLetter);
+element("letter-return").addEventListener("click", closeLetter);
+element("help-button").addEventListener("click", () => {
+  helpOverlay.hidden = false;
+  element("help-close").focus();
+});
+element("help-close").addEventListener("click", () => {
+  helpOverlay.hidden = true;
+});
+helpOverlay.addEventListener("click", (event) => {
+  if (event.target === helpOverlay) helpOverlay.hidden = true;
+});
+
+element("audio-button").addEventListener("click", async () => {
+  try {
+    const enabled = await audio.toggle();
+    const button = element("audio-button");
+    button.innerHTML = `<i data-lucide="${enabled ? "volume-2" : "volume-x"}"></i>`;
+    button.setAttribute("aria-label", enabled ? "关闭音乐" : "开启音乐");
+    button.title = enabled ? "关闭音乐" : "开启音乐";
+    refreshIcons();
+    showToast(enabled ? "冬日音乐已开启" : "音乐已关闭");
+  } catch {
+    showToast("当前浏览器暂时无法播放音乐");
+  }
+});
+
+element("upload-button").addEventListener("click", () => photoInput.click());
+photoInput.addEventListener("change", async () => {
+  const files = [...(photoInput.files ?? [])];
+  if (!files.length) return;
+  const valid = files.filter(
+    (file) =>
+      (APP_CONFIG.photos.acceptedTypes as readonly string[]).includes(
+        file.type,
+      ) && file.size <= APP_CONFIG.photos.maxFileBytes,
+  );
+  if (valid.length !== files.length)
+    showToast("部分照片已跳过：仅支持 10MB 内的 JPG、PNG 或 WebP");
+  const available =
+    APP_CONFIG.photos.maxFiles -
+    (photos.some((photo) => !photo.isPlaceholder) ? photos.length : 0);
+  const selected = valid.slice(0, Math.max(0, available));
+  if (!selected.length) {
+    showToast("最多可以放入 12 张照片");
+    return;
+  }
+  const additions: PhotoItem[] = selected.map((file, index) => {
+    const url = URL.createObjectURL(file);
+    return {
+      id: `personal-${Date.now()}-${index}`,
+      url,
+      title: file.name.replace(/\.[^.]+$/, "") || "我们的回忆",
+    };
+  });
+  const previousPhotos = photos;
+  const nextPhotos = photos.every((photo) => photo.isPlaceholder)
+    ? additions
+    : [...photos, ...additions];
+  try {
+    await scene.setPhotos(nextPhotos);
+    photos = nextPhotos;
+    userPhotoUrls.push(...additions.map((photo) => photo.url));
+    startExperience();
+    showToast(`已把 ${additions.length} 张照片放进星光，仅保留在当前设备`);
+  } catch {
+    additions.forEach((photo) => URL.revokeObjectURL(photo.url));
+    photos = previousPhotos;
+    showToast("有一张照片未能读取，请换一张试试");
+  } finally {
+    photoInput.value = "";
+  }
+});
+
+document.querySelector(".brand")!.addEventListener("click", (event) => {
+  event.preventDefault();
+  closePhoto();
+  closeLetter();
+  helpOverlay.hidden = true;
+  setMode("tree");
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (!photoViewer.hidden) closePhoto();
+  else if (!letterOverlay.hidden) closeLetter();
+  else if (!helpOverlay.hidden) helpOverlay.hidden = true;
+  else if (cameraActive) stopCamera();
+});
+
+const lifecycle = new AbortController();
+window.addEventListener("resize", () => scene.resize(), {
+  signal: lifecycle.signal,
+});
+document.addEventListener(
+  "visibilitychange",
+  () => {
+    lastDetectionAt = 0;
+  },
+  { signal: lifecycle.signal },
+);
+window.addEventListener(
+  "pagehide",
+  () => {
+    lifecycle.abort();
+    pointerControls.dispose();
+    tracker?.stop();
+    scene.dispose();
+    userPhotoUrls.forEach((url) => URL.revokeObjectURL(url));
+    userPhotoUrls = [];
+    void audio.dispose();
+  },
+  { once: true },
+);
+
+scene.setPhotos(photos).catch(() => showToast("示例照片暂时未能显示"));
+
+let previousTime = performance.now();
+function frame(now: number) {
+  const delta = Math.min((now - previousTime) / 1000, 0.05);
+  previousTime = now;
+  if (!document.hidden) {
+    if (
+      cameraActive &&
+      tracker &&
+      now - lastDetectionAt >= APP_CONFIG.gestures.detectionIntervalMs
+    ) {
+      lastDetectionAt = now;
+      const detection = tracker.detect(now);
+      currentGesture = detection.input;
+      gestureBadge.textContent = MODE_GESTURE_LABELS[currentGesture];
+      const gesture = gestureState.update(currentGesture, now);
+      if (gesture) handleGesture(gesture, detection.pointer);
+    }
+    scene.update(delta, now / 1000);
+    audio.update();
+    if (delta > 0) fps = fps * 0.95 + (1 / delta) * 0.05;
+    if (fps < 38 && !degraded) {
+      if (!lowFpsSince) lowFpsSince = now;
+      if (now - lowFpsSince > 4000) {
+        degraded = true;
+        scene.setPerformanceScale(0.78);
+      }
+    } else if (fps >= 42) lowFpsSince = 0;
+
+    if (debugEnabled && now - lastDebugAt > 250) {
+      lastDebugAt = now;
+      const debug = gestureState.getDebug();
+      debugPanel.textContent = [
+        `BUILD ${APP_CONFIG.buildId}`,
+        `MODE ${mode}  FPS ${fps.toFixed(1)}  QUALITY ${degraded ? "ADAPTIVE" : "HIGH"}`,
+        `GESTURE ${currentGesture}  STABLE ${debug.stable}  FRAMES ${debug.frames}`,
+        `CAMERA ${cameraActive ? "ON" : "OFF"}  PHOTO ${activePhotoId ?? "none"}`,
+        `PARTICLES ${APP_CONFIG.scene.particleCount}  PHOTOS ${photos.length}`,
+      ].join("\n");
+    }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+Object.assign(window, {
+  __christmas: {
+    getMode: () => mode,
+    setMode,
+    openPhoto,
+    closePhoto,
+    getPhotoCount: () => photos.length,
+    getPhotoScreenPositions: () => scene.getPhotoScreenPositions(),
+    getInteractionState: () => scene.getInteractionState(),
+    getBuildId: () => APP_CONFIG.buildId,
+    getCommit: () => APP_CONFIG.commit,
+    getFps: () => fps,
+  },
+});

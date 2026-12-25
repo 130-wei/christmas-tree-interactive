@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vite/
+playwright-report/
+test-results/
+.reference/
+public/version.json
+*.log
+.DS_Store
+~$*
+*.docx

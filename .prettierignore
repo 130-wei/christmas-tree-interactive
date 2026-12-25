@@ -1,0 +1,12 @@
+dist
+node_modules
+playwright-report
+test-results
+public/mediapipe/
+package-lock.json
+pnpm-lock.yaml
+*.docx
+AGENTS.md
+圣诞树交互项目最终执行手册.md
+tabbit-code.md
+tabbit-code (1).md

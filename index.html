@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#071510" />
+    <meta
+      name="description"
+      content="把回忆藏进一树星光。一份可以亲手触碰的圣诞树礼物。"
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>一树星光 · 圣诞快乐</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="scene" role="img" aria-label="可交互的粒子圣诞树"></div>
+      <div class="aurora" aria-hidden="true"></div>
+      <div class="grain" aria-hidden="true"></div>
+
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="一树星光首页">
+          <span class="brand-mark" aria-hidden="true"
+            ><i data-lucide="sparkles"></i
+          ></span>
+          <span
+            ><strong>一树星光</strong><small>EVERGREEN MEMORIES</small></span
+          >
+        </a>
+        <div class="top-actions">
+          <button
+            class="icon-button"
+            id="upload-button"
+            type="button"
+            aria-label="添加照片"
+            title="添加照片"
+          >
+            <i data-lucide="image-plus"></i>
+          </button>
+          <button
+            class="icon-button"
+            id="audio-button"
+            type="button"
+            aria-label="开启音乐"
+            title="开启音乐"
+          >
+            <i data-lucide="volume-x"></i>
+          </button>
+          <button
+            class="icon-button"
+            id="help-button"
+            type="button"
+            aria-label="玩法说明"
+            title="玩法说明"
+          >
+            <i data-lucide="circle-help"></i>
+          </button>
+        </div>
+      </header>
+
+      <section class="intro" aria-labelledby="gift-title">
+        <p class="eyebrow"><span></span> A LITTLE CHRISTMAS MAGIC</p>
+        <h1 id="gift-title">把回忆，<br />藏进一树星光。</h1>
+        <p class="intro-copy">
+          每一片雪花都藏着一句祝福，<br />每一颗星星都记得我们的故事。
+        </p>
+        <div class="intro-actions">
+          <button class="primary-button" id="camera-button" type="button">
+            <i data-lucide="scan-face"></i><span>开启手势魔法</span>
+          </button>
+          <button class="text-button" id="explore-button" type="button">
+            免摄像头体验<i data-lucide="arrow-up-right"></i>
+          </button>
+        </div>
+        <p class="privacy-note">
+          <i data-lucide="shield-check"></i>画面仅在你的设备上处理，不会被上传
+        </p>
+      </section>
+
+      <aside class="scene-caption" aria-live="polite">
+        <span class="caption-index" id="mode-index">01</span>
+        <span
+          ><small>NOW PLAYING</small
+          ><strong id="mode-label">圣诞树</strong></span
+        >
+      </aside>
+
+      <nav class="mode-dock" aria-label="场景切换">
+        <button
+          class="mode-button active"
+          type="button"
+          data-mode="tree"
+          aria-pressed="true"
+        >
+          <i data-lucide="trees"></i><span>圣诞树</span>
+        </button>
+        <button
+          class="mode-button"
+          type="button"
+          data-mode="galaxy"
+          aria-pressed="false"
+        >
+          <i data-lucide="orbit"></i><span>星河</span>
+        </button>
+        <button
+          class="mode-button"
+          type="button"
+          data-mode="wreath"
+          aria-pressed="false"
+        >
+          <i data-lucide="flower-2"></i><span>花环</span>
+        </button>
+        <span class="dock-divider"></span>
+        <button class="mode-button wish-button" id="wish-button" type="button">
+          <i data-lucide="gift"></i><span>开启心意</span>
+        </button>
+      </nav>
+
+      <div class="gesture-hint" id="gesture-hint">
+        <span class="pulse-dot"></span
+        ><span>拖动旋转 · 滚轮缩放 · 点击照片光球</span>
+      </div>
+
+      <section
+        class="camera-panel"
+        id="camera-panel"
+        hidden
+        aria-label="手势识别预览"
+      >
+        <div class="camera-heading">
+          <span><span class="pulse-dot"></span>手势已连接</span
+          ><button
+            id="camera-close"
+            class="bare-icon"
+            aria-label="关闭摄像头"
+            type="button"
+          >
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div class="camera-view">
+          <video id="camera-video" playsinline muted></video>
+          <canvas id="landmark-canvas"></canvas>
+          <span id="gesture-badge">寻找你的手</span>
+        </div>
+        <p id="camera-status">将手掌放在画面中央</p>
+      </section>
+
+      <section
+        class="photo-viewer"
+        id="photo-viewer"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-label="回忆照片"
+      >
+        <button
+          class="photo-close icon-button"
+          id="photo-close"
+          type="button"
+          aria-label="关闭照片"
+        >
+          <i data-lucide="x"></i>
+        </button>
+        <div class="photo-frame">
+          <img id="photo-image" alt="珍藏的回忆" />
+          <div class="photo-caption">
+            <span>OUR LITTLE MOMENT</span
+            ><strong id="photo-title">一起收藏的时光</strong>
+          </div>
+        </div>
+        <p>这一刻，值得被星光好好收藏。</p>
+      </section>
+
+      <section
+        class="letter-overlay"
+        id="letter-overlay"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="letter-title"
+      >
+        <div class="letter-card">
+          <button
+            class="letter-close bare-icon"
+            id="letter-close"
+            type="button"
+            aria-label="关闭祝福"
+          >
+            <i data-lucide="x"></i>
+          </button>
+          <span class="letter-seal"><i data-lucide="heart"></i></span>
+          <p class="eyebrow">FOR MY FAVORITE PERSON</p>
+          <h2 id="letter-title">圣诞快乐，<br />我最珍爱的你。</h2>
+          <p>
+            愿这个冬天的每一场雪，都替我把温柔送到你身边。谢谢你让平凡的日子，也有了闪闪发光的模样。
+          </p>
+          <p class="letter-signature">往后的每一个冬天，都想和你一起度过。</p>
+          <button class="primary-button" id="letter-return" type="button">
+            <i data-lucide="sparkles"></i>回到我们的星光
+          </button>
+        </div>
+      </section>
+
+      <section
+        class="help-overlay"
+        id="help-overlay"
+        hidden
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-title"
+      >
+        <div class="help-card">
+          <button
+            class="letter-close bare-icon"
+            id="help-close"
+            type="button"
+            aria-label="关闭玩法"
+          >
+            <i data-lucide="x"></i>
+          </button>
+          <p class="eyebrow">HOW TO PLAY</p>
+          <h2 id="help-title">用手势，唤醒星光</h2>
+          <div class="help-grid">
+            <div>
+              <i data-lucide="hand"></i><strong>单手张掌</strong
+              ><span>散开圣诞树的星光</span>
+            </div>
+            <div>
+              <i data-lucide="copy"></i><strong>双手张掌</strong
+              ><span>进入照片星河</span>
+            </div>
+            <div>
+              <i data-lucide="vibrate"></i><strong>拇指食指捏合</strong
+              ><span>选中照片，再捏合关闭</span>
+            </div>
+            <div>
+              <i data-lucide="scissors"></i><strong>比 V</strong
+              ><span>切换圣诞花环</span>
+            </div>
+            <div>
+              <i data-lucide="grip"></i><strong>握拳</strong
+              ><span>回到完整圣诞树</span>
+            </div>
+            <div>
+              <i data-lucide="mouse-pointer-2"></i><strong>不用摄像头</strong
+              ><span>拖动、缩放或点下方按钮</span>
+            </div>
+          </div>
+          <p class="help-footnote">
+            手势含义依据参考视频整理，识别稳定性仍需真人摄像头调优。
+          </p>
+        </div>
+      </section>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      <input
+        id="photo-input"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        hidden
+      />
+      <output id="debug-panel" hidden></output>
+      <span class="build-id" id="build-id">BUILD DEV</span>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
