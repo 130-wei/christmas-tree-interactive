@@ -16,7 +16,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm test && pnpm build"
   },
   "dependencies": {
-    "@mediapipe/tasks-vision": "^0.10.22",
+    "@mediapipe/tasks-vision": "^1.5.0",
     "lucide": "^0.468.0",
     "three": "^0.180.0"
   },
