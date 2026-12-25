@@ -126,4 +126,31 @@ describe("hand tracker lifecycle", () => {
     await vi.advanceTimersByTimeAsync(20000);
     await assertion;
   });
+
+  it("allows slow model downloads beyond the previous 35 second budget", async () => {
+    vi.useFakeTimers();
+    mocks.fetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve({
+              ok: true,
+              arrayBuffer: async () => new ArrayBuffer(8),
+            });
+          }, 40000);
+        }),
+    );
+    mocks.createFromOptions.mockResolvedValue({
+      close: mocks.closeLandmarker,
+    });
+    const tracker = createTracker();
+    const stages: string[] = [];
+
+    const starting = tracker.start((stage) => stages.push(stage));
+    await vi.advanceTimersByTimeAsync(40000);
+    await starting;
+
+    expect(stages).toContain("ready");
+    tracker.stop();
+  });
 });

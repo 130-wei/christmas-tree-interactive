@@ -38,7 +38,7 @@ export interface HandDetection {
 export type HandTrackerStage =
   "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
 
-const START_TIMEOUT_MS = 35000;
+const START_TIMEOUT_MS = 120000;
 
 function withTimeout<T>(
   promise: Promise<T>,
@@ -144,7 +144,7 @@ export class HandTracker {
       });
       const [modelAssetBuffer] = await withTimeout(
         Promise.all([modelPromise, wasmPrefetch]),
-        Math.min(20000, timeLeft()),
+        Math.min(90000, timeLeft()),
         "手势模型与组件下载超时",
       );
       const fileset = await FilesetResolver.forVisionTasks(
