@@ -204,7 +204,7 @@ async function startCamera() {
     const stageMessages: Record<HandTrackerStage, string> = {
       permission: "请在浏览器中允许摄像头权限",
       video: "摄像头已连接，正在显示画面…",
-      runtime: "正在加载手势识别组件…",
+      runtime: "正在下载手势模型与组件，请稍候…",
       gpu: "正在初始化手势模型，首次需要一点时间…",
       cpu: "正在尝试兼容模式，请稍候…",
       ready: "手势已就绪",

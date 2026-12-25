@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
+import { APP_CONFIG } from "../config";
 import { combineHands } from "../gestures/classifier";
 import { classifyHand } from "../gestures/classifier";
 import type { GestureInput, HandReading, Landmark } from "../types";
@@ -93,7 +94,6 @@ export class HandTracker {
       if (version !== this.startVersion)
         throw new DOMException("Camera start cancelled", "AbortError");
     };
-    const base = import.meta.env.BASE_URL;
     let landmarker: HandLandmarker | null = null;
     let stream: MediaStream | null = null;
     try {
@@ -125,15 +125,33 @@ export class HandTracker {
       this.canvas.height = this.video.videoHeight || 720;
 
       onStage("runtime");
-      const fileset = await withTimeout(
-        FilesetResolver.forVisionTasks(`${base}mediapipe/wasm`),
-        Math.min(10000, timeLeft()),
-        "手势识别组件加载超时",
+      const modelPromise = fetch(APP_CONFIG.gestures.modelAssetPath, {
+        cache: "force-cache",
+      }).then(async (response) => {
+        if (!response.ok)
+          throw new Error(`手势模型下载失败（HTTP ${response.status}）`);
+        return new Uint8Array(await response.arrayBuffer());
+      });
+      const wasmPrefetch = fetch(
+        `${APP_CONFIG.gestures.wasmBasePath}/vision_wasm_internal.wasm`,
+        { cache: "force-cache" },
+      ).then(async (response) => {
+        if (!response.ok)
+          throw new Error(`手势组件下载失败（HTTP ${response.status}）`);
+        await response.arrayBuffer();
+      });
+      const [modelAssetBuffer] = await withTimeout(
+        Promise.all([modelPromise, wasmPrefetch]),
+        Math.min(20000, timeLeft()),
+        "手势模型与组件下载超时",
+      );
+      const fileset = await FilesetResolver.forVisionTasks(
+        APP_CONFIG.gestures.wasmBasePath,
       );
       assertCurrent();
       const options = {
         baseOptions: {
-          modelAssetPath: `${base}models/hand_landmarker.task`,
+          modelAssetBuffer,
           delegate: "GPU" as const,
         },
         runningMode: "VIDEO" as const,

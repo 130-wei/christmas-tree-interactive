@@ -12,7 +12,7 @@ test.use({
   },
 });
 
-test("camera and local hand model initialize without hanging", async ({
+test("camera and hand model initialize without hanging", async ({
   page,
 }, testInfo) => {
   const consoleErrors: string[] = [];

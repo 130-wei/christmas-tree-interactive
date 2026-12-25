@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   stopTrack: vi.fn(),
   closeLandmarker: vi.fn(),
   play: vi.fn(),
+  fetch: vi.fn(),
 }));
 
 vi.mock("@mediapipe/tasks-vision", () => ({
@@ -37,7 +38,12 @@ describe("hand tracker lifecycle", () => {
     vi.stubGlobal("navigator", {
       mediaDevices: { getUserMedia: mocks.getUserMedia },
     });
+    vi.stubGlobal("fetch", mocks.fetch);
     mocks.forVisionTasks.mockResolvedValue({});
+    mocks.fetch.mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    });
     mocks.getUserMedia.mockResolvedValue({
       getTracks: () => [{ stop: mocks.stopTrack }],
     });
@@ -64,6 +70,9 @@ describe("hand tracker lifecycle", () => {
     expect(mocks.createFromOptions.mock.calls[1][1].baseOptions.delegate).toBe(
       "CPU",
     );
+    expect(
+      mocks.createFromOptions.mock.calls[0][1].baseOptions.modelAssetBuffer,
+    ).toBeInstanceOf(Uint8Array);
     expect(mocks.stopTrack).not.toHaveBeenCalled();
     tracker.stop();
     expect(mocks.stopTrack).toHaveBeenCalledOnce();
