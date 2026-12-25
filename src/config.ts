@@ -16,8 +16,10 @@ export const APP_CONFIG = {
     maxDistance: 27,
   },
   gestures: {
-    modelAssetPath: `${import.meta.env.BASE_URL}models/hand_landmarker.task`,
-    wasmBasePath: `${import.meta.env.BASE_URL}mediapipe/wasm`,
+    modelAssetPath:
+      "https://cdn.jsdelivr.net/gh/130-wei/christmas-tree-interactive@418bf19bab52edd992ec3f617f189c702e2a80e7/public/models/hand_landmarker.task",
+    wasmBasePath:
+      "https://gcore.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm",
     requiredFrames: { open: 2, doubleOpen: 3, pinch: 3, v: 3, fist: 10 },
     cooldownMs: 750,
     lostGraceMs: 1300,
