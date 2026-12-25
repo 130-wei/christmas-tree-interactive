@@ -12,8 +12,8 @@ importers:
         specifier: ^0.10.22
         version: 0.10.35
       lucide:
-        specifier: ^0.468.0
-        version: 0.468.0
+        specifier: ^1.95.0
+        version: 1.95.0
       three:
         specifier: ^0.180.0
         version: 0.180.0
@@ -817,8 +817,8 @@ packages:
   loupe@3.2.1:
     resolution: {integrity: sha512-CdzqowRJCeLU72bHvWqwRBBlLcMEtIvGrlvef74kMnV2AolS9Y8xUv1I0U/MNAWMhBlKIoyuEgoJ0t/bbwHbLQ==}
 
-  lucide@0.468.0:
-    resolution: {integrity: sha512-UFbgwji/ZnAV7iTTE4jujyTV7J95AILKyATDUrqOJrMcUGfXvGjw3c1mcuHZUX2oJfkrAGU9KoxkrLQk2jjtiA==}
+  lucide@1.95.0:
+    resolution: {integrity: sha512-8vln9Il6HStAjIqZFLMYrnFtMxL3U9QLh4jPqIIYbSVtohFyLnK8vN/x0JiTkWHzvyF4UkDVG5DZMt3zb/omAQ==}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -1776,7 +1776,7 @@ snapshots:
 
   loupe@3.2.1: {}
 
-  lucide@0.468.0: {}
+  lucide@1.95.0: {}
 
   magic-string@0.30.21:
     dependencies:
