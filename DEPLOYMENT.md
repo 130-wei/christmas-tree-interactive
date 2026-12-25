@@ -2,7 +2,7 @@
 
 ## 自动部署
 
-仓库使用 GitHub Actions。推送到 `main` 后，工作流依次执行依赖安装、格式检查、ESLint、单元测试、生产构建、Playwright 生产产物测试，再部署 `dist` 到 GitHub Pages。
+仓库使用 GitHub Actions。推送到 `main` 后，工作流依次执行依赖安装、格式检查、ESLint、单元测试、生产构建、Playwright 生产产物测试，再部署 `dist` 到 GitHub Pages。主分支发布前会运行 `configure-pages` 并自动确认 Pages 已启用，避免首次部署因 Pages 尚未开启而失败。
 
 仓库 Settings → Pages → Build and deployment 的 Source 选择 **GitHub Actions**。不要同时启用“从分支根目录发布”，避免两条部署链相互覆盖。
 
