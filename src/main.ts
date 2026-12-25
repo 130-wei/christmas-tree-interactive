@@ -29,7 +29,7 @@ import { ChristmasScene } from "./scene/ChristmasScene";
 import { createPlaceholderPhotos } from "./scene/textures";
 import { AudioManager } from "./audio/AudioManager";
 import type { GestureInput, PhotoItem, SceneMode } from "./types";
-import type { HandTracker } from "./input/handTracker";
+import type { HandTracker, HandTrackerStage } from "./input/handTracker";
 
 const iconSet = {
   Sparkles,
@@ -67,6 +67,8 @@ const app = element("app");
 const sceneContainer = element("scene");
 const cameraPanel = element("camera-panel");
 const cameraStatus = element("camera-status");
+const cameraRetry = element<HTMLButtonElement>("camera-retry");
+const cameraConnectionLabel = element("camera-connection-label");
 const gestureBadge = element("gesture-badge");
 const photoViewer = element("photo-viewer");
 const letterOverlay = element("letter-overlay");
@@ -187,13 +189,10 @@ async function startCamera() {
     return;
   }
   cameraPanel.hidden = false;
+  cameraRetry.hidden = true;
+  cameraConnectionLabel.textContent = "正在连接手势";
   cameraStatus.textContent = "正在准备手势模型与摄像头…";
   gestureBadge.textContent = "正在加载";
-  const loadingNotice = setTimeout(() => {
-    if (!cameraActive)
-      cameraStatus.textContent =
-        "首次加载需要一些时间，也可以随时关闭并使用触屏";
-  }, 10000);
   let nextTracker: HandTracker | null = null;
   try {
     const { HandTracker: Tracker } = await import("./input/handTracker");
@@ -201,13 +200,28 @@ async function startCamera() {
       element<HTMLVideoElement>("camera-video"),
       element<HTMLCanvasElement>("landmark-canvas"),
     );
-    await nextTracker.start();
+    tracker = nextTracker;
+    const stageMessages: Record<HandTrackerStage, string> = {
+      permission: "请在浏览器中允许摄像头权限",
+      video: "摄像头已连接，正在显示画面…",
+      runtime: "正在加载手势识别组件…",
+      gpu: "正在初始化手势模型，首次需要一点时间…",
+      cpu: "正在尝试兼容模式，请稍候…",
+      ready: "手势已就绪",
+    };
+    await nextTracker.start((stage) => {
+      if (requestId !== cameraRequestId) return;
+      cameraStatus.textContent = stageMessages[stage];
+      cameraConnectionLabel.textContent =
+        stage === "video" ? "摄像头已连接" : "正在连接手势";
+    });
     if (requestId !== cameraRequestId) {
       nextTracker.stop();
       return;
     }
     tracker = nextTracker;
     cameraActive = true;
+    cameraConnectionLabel.textContent = "手势已连接";
     cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
     showToast("手势魔法已开启，试试单手张掌");
   } catch (error) {
@@ -215,15 +229,30 @@ async function startCamera() {
     if (requestId !== cameraRequestId) return;
     console.error("Camera initialization failed", error);
     tracker = null;
-    cameraPanel.hidden = true;
-    showToast(
-      "暂时无法开启摄像头。你仍可通过拖动、点击和下方按钮完整体验",
-      5000,
-    );
+    cameraConnectionLabel.textContent = "手势未连接";
+    gestureBadge.textContent = "可重试或触屏";
+    cameraStatus.textContent = cameraErrorMessage(error);
+    cameraRetry.hidden = false;
+    showToast("手势暂未开启，可重试或关闭面板使用触屏", 5000);
   } finally {
-    clearTimeout(loadingNotice);
     if (requestId === cameraRequestId) cameraStarting = false;
   }
+}
+
+function cameraErrorMessage(error: unknown) {
+  const name = error instanceof Error ? error.name : "";
+  if (name === "NotAllowedError")
+    return "未获得摄像头权限。请检查地址栏权限后重试，或关闭面板使用触屏。";
+  if (name === "NotFoundError")
+    return "没有找到可用摄像头。你可以关闭面板，继续完整触屏体验。";
+  if (name === "NotReadableError")
+    return "摄像头可能被其他应用占用。请关闭占用后重试，或使用触屏。";
+  if (error instanceof AggregateError)
+    return "手势模型未能在限定时间内启动。请重试，或关闭面板使用触屏。";
+  const message = error instanceof Error ? error.message : "";
+  if (message.includes("超时"))
+    return `${message}。请检查网络或权限后重试，也可以关闭面板使用触屏。`;
+  return "手势模型暂时未能启动。请重试，或关闭面板使用触屏。";
 }
 
 function stopCamera() {
@@ -233,6 +262,8 @@ function stopCamera() {
   tracker?.stop();
   tracker = null;
   cameraPanel.hidden = true;
+  cameraRetry.hidden = true;
+  cameraConnectionLabel.textContent = "手势准备中";
   currentGesture = "none";
   gestureState.reset();
 }
@@ -256,6 +287,7 @@ document
     });
   });
 element("camera-button").addEventListener("click", startCamera);
+element("camera-retry").addEventListener("click", startCamera);
 element("camera-close").addEventListener("click", stopCamera);
 element("explore-button").addEventListener("click", () => {
   startExperience();

@@ -477,6 +477,25 @@ h1 {
   font-size: 9px;
   line-height: 1.5;
 }
+.camera-retry {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: rgba(238, 210, 139, 0.1);
+  color: var(--gold-bright);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.camera-retry:hover,
+.camera-retry:focus-visible {
+  background: rgba(238, 210, 139, 0.2);
+}
+.camera-retry[hidden] {
+  display: none;
+}
 
 .photo-viewer,
 .letter-overlay,
@@ -844,7 +863,8 @@ h1 {
     font-size: 8px;
   }
   #camera-status {
-    display: none;
+    display: block;
+    font-size: 8px;
   }
   .photo-viewer {
     padding: 65px 20px 100px;

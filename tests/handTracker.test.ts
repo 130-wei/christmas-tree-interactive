@@ -46,6 +46,7 @@ describe("hand tracker lifecycle", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("falls back to CPU when GPU initialization fails", async () => {
@@ -69,16 +70,51 @@ describe("hand tracker lifecycle", () => {
     expect(mocks.closeLandmarker).toHaveBeenCalledOnce();
   });
 
-  it("releases camera and model resources when video playback fails", async () => {
-    mocks.createFromOptions.mockResolvedValue({
-      close: mocks.closeLandmarker,
+  it("shows video before model loading and stops it if playback fails", async () => {
+    const order: string[] = [];
+    mocks.play.mockImplementation(() => {
+      order.push("video");
+      return Promise.reject(new Error("playback rejected"));
     });
-    mocks.play.mockRejectedValue(new Error("playback rejected"));
+    mocks.createFromOptions.mockImplementation(() => {
+      order.push("model");
+      return Promise.resolve({ close: mocks.closeLandmarker });
+    });
     const tracker = createTracker();
 
     await expect(tracker.start()).rejects.toThrow("playback rejected");
 
     expect(mocks.stopTrack).toHaveBeenCalledOnce();
-    expect(mocks.closeLandmarker).toHaveBeenCalledOnce();
+    expect(order).toEqual(["video"]);
+    expect(mocks.createFromOptions).not.toHaveBeenCalled();
+  });
+
+  it("switches to CPU when GPU initialization exceeds its deadline", async () => {
+    vi.useFakeTimers();
+    mocks.createFromOptions
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce({ close: mocks.closeLandmarker });
+    const tracker = createTracker();
+    const stages: string[] = [];
+
+    const starting = tracker.start((stage) => stages.push(stage));
+    await vi.advanceTimersByTimeAsync(12000);
+    await starting;
+
+    expect(stages).toContain("gpu");
+    expect(stages).toContain("cpu");
+    expect(mocks.createFromOptions).toHaveBeenCalledTimes(2);
+    tracker.stop();
+  });
+
+  it("rejects a permission request that never settles", async () => {
+    vi.useFakeTimers();
+    mocks.getUserMedia.mockImplementation(() => new Promise(() => {}));
+    const tracker = createTracker();
+
+    const starting = tracker.start();
+    const assertion = expect(starting).rejects.toThrow("等待摄像头授权超时");
+    await vi.advanceTimersByTimeAsync(20000);
+    await assertion;
   });
 });

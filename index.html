@@ -130,7 +130,9 @@
         aria-label="手势识别预览"
       >
         <div class="camera-heading">
-          <span><span class="pulse-dot"></span>手势已连接</span
+          <span
+            ><span class="pulse-dot"></span
+            ><span id="camera-connection-label">手势准备中</span></span
           ><button
             id="camera-close"
             class="bare-icon"
@@ -145,7 +147,12 @@
           <canvas id="landmark-canvas"></canvas>
           <span id="gesture-badge">寻找你的手</span>
         </div>
-        <p id="camera-status">将手掌放在画面中央</p>
+        <p id="camera-status" role="status" aria-live="polite">
+          将手掌放在画面中央
+        </p>
+        <button class="camera-retry" id="camera-retry" type="button" hidden>
+          重新连接
+        </button>
       </section>
 
       <section

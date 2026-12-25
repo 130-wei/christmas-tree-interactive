@@ -33,11 +33,47 @@ export interface HandDetection {
   pointer: { x: number; y: number } | null;
 }
 
+export type HandTrackerStage =
+  "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
+
+const START_TIMEOUT_MS = 35000;
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string,
+  onLateValue?: (value: T) => void,
+) {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      settled = true;
+      reject(new Error(message));
+      void promise.then(onLateValue).catch(() => undefined);
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 export class HandTracker {
   private landmarker: HandLandmarker | null = null;
   private stream: MediaStream | null = null;
   private lastVideoTime = -1;
   private active = false;
+  private startVersion = 0;
   private lastDetection: HandDetection = {
     input: "none",
     readings: [],
@@ -49,22 +85,52 @@ export class HandTracker {
     private canvas: HTMLCanvasElement,
   ) {}
 
-  async start() {
+  async start(onStage: (stage: HandTrackerStage) => void = () => {}) {
+    const version = ++this.startVersion;
+    const deadline = Date.now() + START_TIMEOUT_MS;
+    const timeLeft = () => Math.max(1, deadline - Date.now());
+    const assertCurrent = () => {
+      if (version !== this.startVersion)
+        throw new DOMException("Camera start cancelled", "AbortError");
+    };
     const base = import.meta.env.BASE_URL;
     let landmarker: HandLandmarker | null = null;
     let stream: MediaStream | null = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: "user",
-          width: { ideal: 960 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
-      const fileset = await FilesetResolver.forVisionTasks(
-        `${base}mediapipe/wasm`,
+      onStage("permission");
+      stream = await withTimeout(
+        navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: "user",
+            width: { ideal: 960 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        }),
+        Math.min(20000, timeLeft()),
+        "等待摄像头授权超时",
+        (lateStream) => lateStream.getTracks().forEach((track) => track.stop()),
       );
+      assertCurrent();
+      this.stream = stream;
+      this.video.srcObject = stream;
+      onStage("video");
+      await withTimeout(
+        this.video.play(),
+        Math.min(5000, timeLeft()),
+        "摄像头画面启动超时",
+      );
+      assertCurrent();
+      this.canvas.width = this.video.videoWidth || 960;
+      this.canvas.height = this.video.videoHeight || 720;
+
+      onStage("runtime");
+      const fileset = await withTimeout(
+        FilesetResolver.forVisionTasks(`${base}mediapipe/wasm`),
+        Math.min(10000, timeLeft()),
+        "手势识别组件加载超时",
+      );
+      assertCurrent();
       const options = {
         baseOptions: {
           modelAssetPath: `${base}models/hand_landmarker.task`,
@@ -77,13 +143,26 @@ export class HandTracker {
         minTrackingConfidence: 0.5,
       };
       try {
-        landmarker = await HandLandmarker.createFromOptions(fileset, options);
+        onStage("gpu");
+        landmarker = await withTimeout(
+          HandLandmarker.createFromOptions(fileset, options),
+          Math.min(12000, timeLeft()),
+          "GPU 手势模型初始化超时",
+          (lateLandmarker) => lateLandmarker.close(),
+        );
       } catch (gpuError) {
+        assertCurrent();
         try {
-          landmarker = await HandLandmarker.createFromOptions(fileset, {
-            ...options,
-            baseOptions: { ...options.baseOptions, delegate: "CPU" as const },
-          });
+          onStage("cpu");
+          landmarker = await withTimeout(
+            HandLandmarker.createFromOptions(fileset, {
+              ...options,
+              baseOptions: { ...options.baseOptions, delegate: "CPU" as const },
+            }),
+            Math.min(15000, timeLeft()),
+            "兼容模式手势模型初始化超时",
+            (lateLandmarker) => lateLandmarker.close(),
+          );
         } catch (cpuError) {
           throw new AggregateError(
             [gpuError, cpuError],
@@ -91,13 +170,10 @@ export class HandTracker {
           );
         }
       }
+      assertCurrent();
       this.landmarker = landmarker;
-      this.stream = stream;
-      this.video.srcObject = stream;
-      await this.video.play();
-      this.canvas.width = this.video.videoWidth || 960;
-      this.canvas.height = this.video.videoHeight || 720;
       this.active = true;
+      onStage("ready");
     } catch (error) {
       if (this.stream !== stream)
         stream?.getTracks().forEach((track) => track.stop());
@@ -161,6 +237,7 @@ export class HandTracker {
   }
 
   stop() {
+    this.startVersion += 1;
     this.active = false;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
