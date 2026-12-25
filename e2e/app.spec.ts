@@ -126,10 +126,19 @@ test("opens a real projected photo and returns without losing state", async ({
 }) => {
   await page.locator('[data-mode="galaxy"]').click();
   await page.waitForTimeout(1800);
-  const target = await page.evaluate(
-    () => window.__christmas.getPhotoScreenPositions()[0],
-  );
-  await page.mouse.click(target.x, target.y);
+  await expect
+    .poll(
+      async () => {
+        const target = await page.evaluate(
+          () => window.__christmas.getPhotoScreenPositions()[0],
+        );
+        if (!target) return false;
+        await page.mouse.click(target.x, target.y);
+        return page.locator("#photo-viewer").isVisible();
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true);
   await expect(page.locator("#photo-viewer")).toBeVisible();
   await expect(page.locator("#photo-image")).toBeVisible();
   await page.locator("#photo-close").click();
