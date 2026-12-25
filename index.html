@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#071510" />
+    <meta name="theme-color" content="#030807" />
     <meta
       name="description"
       content="把回忆藏进一树星光。一份可以亲手触碰的圣诞树礼物。"
@@ -16,8 +16,9 @@
   </head>
   <body>
     <main id="app">
-      <div id="scene" role="img" aria-label="可交互的粒子圣诞树"></div>
-      <div class="aurora" aria-hidden="true"></div>
+      <div id="scene" role="img" aria-label="可交互的写实圣诞树"></div>
+      <div class="cinema-light" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
       <div class="grain" aria-hidden="true"></div>
 
       <header class="topbar">
@@ -25,9 +26,7 @@
           <span class="brand-mark" aria-hidden="true"
             ><i data-lucide="sparkles"></i
           ></span>
-          <span
-            ><strong>一树星光</strong><small>EVERGREEN MEMORIES</small></span
-          >
+          <span><strong>一树星光</strong><small>圣诞 · 2026</small></span>
         </a>
         <div class="top-actions">
           <button
@@ -61,17 +60,17 @@
       </header>
 
       <section class="intro" aria-labelledby="gift-title">
-        <p class="eyebrow"><span></span> A LITTLE CHRISTMAS MAGIC</p>
+        <p class="eyebrow"><span></span> 圣诞快乐 · 为你而亮</p>
         <h1 id="gift-title">把回忆，<br />藏进一树星光。</h1>
         <p class="intro-copy">
           每一片雪花都藏着一句祝福，<br />每一颗星星都记得我们的故事。
         </p>
         <div class="intro-actions">
           <button class="primary-button" id="camera-button" type="button">
-            <i data-lucide="scan-face"></i><span>开启手势魔法</span>
+            <i data-lucide="scan-face"></i><span>开启手势</span>
           </button>
           <button class="text-button" id="explore-button" type="button">
-            免摄像头体验<i data-lucide="arrow-up-right"></i>
+            直接欣赏<i data-lucide="arrow-up-right"></i>
           </button>
         </div>
         <p class="privacy-note">
@@ -82,8 +81,7 @@
       <aside class="scene-caption" aria-live="polite">
         <span class="caption-index" id="mode-index">01</span>
         <span
-          ><small>NOW PLAYING</small
-          ><strong id="mode-label">圣诞树</strong></span
+          ><small>此刻</small><strong id="mode-label">一树星光</strong></span
         >
       </aside>
 
@@ -104,23 +102,15 @@
         >
           <i data-lucide="orbit"></i><span>星河</span>
         </button>
-        <button
-          class="mode-button"
-          type="button"
-          data-mode="wreath"
-          aria-pressed="false"
-        >
-          <i data-lucide="flower-2"></i><span>花环</span>
-        </button>
         <span class="dock-divider"></span>
         <button class="mode-button wish-button" id="wish-button" type="button">
-          <i data-lucide="gift"></i><span>开启心意</span>
+          <i data-lucide="gift"></i><span>一份心意</span>
         </button>
       </nav>
 
       <div class="gesture-hint" id="gesture-hint">
         <span class="pulse-dot"></span
-        ><span>拖动旋转 · 滚轮缩放 · 点击照片光球</span>
+        ><span>两指展开星河 · 双掌控制星光聚散</span>
       </div>
 
       <section
@@ -174,8 +164,7 @@
         <div class="photo-frame">
           <img id="photo-image" alt="珍藏的回忆" />
           <div class="photo-caption">
-            <span>OUR LITTLE MOMENT</span
-            ><strong id="photo-title">一起收藏的时光</strong>
+            <span>这一刻</span><strong id="photo-title">一起收藏的时光</strong>
           </div>
         </div>
         <p>这一刻，值得被星光好好收藏。</p>
@@ -199,7 +188,7 @@
             <i data-lucide="x"></i>
           </button>
           <span class="letter-seal"><i data-lucide="heart"></i></span>
-          <p class="eyebrow">FOR MY FAVORITE PERSON</p>
+          <p class="eyebrow">写给你</p>
           <h2 id="letter-title">圣诞快乐，<br />我最珍爱的你。</h2>
           <p>
             愿这个冬天的每一场雪，都替我把温柔送到你身边。谢谢你让平凡的日子，也有了闪闪发光的模样。
@@ -228,24 +217,24 @@
           >
             <i data-lucide="x"></i>
           </button>
-          <p class="eyebrow">HOW TO PLAY</p>
+          <p class="eyebrow">玩法</p>
           <h2 id="help-title">用手势，唤醒星光</h2>
           <div class="help-grid">
             <div>
-              <i data-lucide="hand"></i><strong>单手张掌</strong
-              ><span>散开圣诞树的星光</span>
+              <i data-lucide="scissors"></i><strong>伸出两指</strong
+              ><span>展开回忆星河</span>
             </div>
             <div>
               <i data-lucide="copy"></i><strong>双手张掌</strong
-              ><span>进入照片星河</span>
+              ><span>靠近聚成树，拉开展开星河</span>
             </div>
             <div>
               <i data-lucide="vibrate"></i><strong>拇指食指捏合</strong
-              ><span>选中照片，再捏合关闭</span>
+              ><span>打开手点附近的照片</span>
             </div>
             <div>
-              <i data-lucide="scissors"></i><strong>比 V</strong
-              ><span>切换圣诞花环</span>
+              <i data-lucide="hand"></i><strong>张开手掌</strong
+              ><span>退出照片，回到星河</span>
             </div>
             <div>
               <i data-lucide="grip"></i><strong>握拳</strong

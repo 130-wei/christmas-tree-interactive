@@ -88,4 +88,14 @@ export function combineHands(readings: HandReading[]): GestureInput {
   return "unknown";
 }
 
+export function measureDoubleHandSpread(readings: HandReading[]) {
+  if (
+    readings.length < 2 ||
+    !readings.slice(0, 2).every((reading) => reading.gesture === "open")
+  )
+    return null;
+  const span = distance(readings[0].landmarks[0], readings[1].landmarks[0]);
+  return Math.min(1, Math.max(0, (span - 0.22) / 0.4));
+}
+
 export const landmarkDistance = distance;

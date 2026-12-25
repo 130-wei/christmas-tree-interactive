@@ -1,4 +1,4 @@
-export type SceneMode = "tree" | "scatter" | "galaxy" | "wreath";
+export type SceneMode = "tree" | "scatter" | "galaxy";
 export type HandGesture = "open" | "fist" | "pinch" | "v" | "unknown";
 export type GestureInput =
   "none" | "open" | "doubleOpen" | "pinch" | "v" | "fist" | "unknown";

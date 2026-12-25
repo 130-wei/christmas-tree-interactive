@@ -1,17 +1,16 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { APP_CONFIG } from "../config";
 import type { PhotoItem, SceneMode } from "../types";
-import {
-  createGlowTexture,
-  createOrbTexture,
-  createStarTexture,
-} from "./textures";
+import { createRealisticTree, type RealisticTree } from "./realisticTree";
+import { createGlowTexture, createOrbTexture } from "./textures";
 
-const PALETTES = {
-  tree: ["#7cab76", "#b7ce8d", "#376d50", "#f4d187", "#fff1bd", "#b84e42"],
-  galaxy: ["#f6d58c", "#fff0bc", "#d9b976", "#d6e3ce", "#91b8aa"],
-  wreath: ["#477a50", "#7d9d58", "#b8413b", "#e3c277", "#f6e7b0"],
-} as const;
+const TREE_COLORS = ["#ffd993", "#fff0c2", "#b7c9ad", "#e5b96e"];
+const GALAXY_COLORS = ["#ffd58e", "#fff0c5", "#d9b36a", "#b7ccca"];
 
 function randomGenerator(seed = 20261225) {
   let value = seed;
@@ -21,32 +20,50 @@ function randomGenerator(seed = 20261225) {
   };
 }
 
+const smoothstep = (min: number, max: number, value: number) => {
+  const x = THREE.MathUtils.clamp((value - min) / (max - min), 0, 1);
+  return x * x * (3 - 2 * x);
+};
+
 export class ChristmasScene {
   private renderer: THREE.WebGLRenderer;
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+  private camera = new THREE.PerspectiveCamera(39, 1, 0.1, 120);
   private root = new THREE.Group();
+  private realisticTree: RealisticTree;
   private particleGeometry = new THREE.BufferGeometry();
   private particleMaterial: THREE.ShaderMaterial;
   private particleCount: number;
   private positions: Float32Array;
   private targets: Float32Array;
+  private treeTargets: Float32Array;
+  private galaxyTargets: Float32Array;
   private colors: Float32Array;
   private targetColors: Float32Array;
+  private treeColors: Float32Array;
+  private galaxyColors: Float32Array;
   private seeds: Float32Array;
   private photoGroup = new THREE.Group();
   private photoSprites: THREE.Sprite[] = [];
-  private photoTargets: THREE.Vector3[] = [];
-  private star: THREE.Sprite;
+  private photoTreeTargets: THREE.Vector3[] = [];
+  private photoGalaxyTargets: THREE.Vector3[] = [];
   private snow: THREE.Points;
+  private atmosphere: THREE.Points;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private mode: SceneMode = "tree";
   private photos: PhotoItem[] = [];
   private autoRotate = true;
+  private immersive = false;
+  private rootX = 2.7;
   private resumeRotateAt = 0;
   private disposed = false;
   private photoGeneration = 0;
+  private dispersion = 0;
+  private dispersionTarget = 0;
+  private environmentTexture: THREE.Texture;
   private basePixelRatio = Math.min(
     window.devicePixelRatio || 1,
     APP_CONFIG.scene.maxPixelRatio,
@@ -59,30 +76,52 @@ export class ChristmasScene {
       : APP_CONFIG.scene.particleCount;
     this.positions = new Float32Array(this.particleCount * 3);
     this.targets = new Float32Array(this.particleCount * 3);
+    this.treeTargets = new Float32Array(this.particleCount * 3);
+    this.galaxyTargets = new Float32Array(this.particleCount * 3);
     this.colors = new Float32Array(this.particleCount * 3);
     this.targetColors = new Float32Array(this.particleCount * 3);
+    this.treeColors = new Float32Array(this.particleCount * 3);
+    this.galaxyColors = new Float32Array(this.particleCount * 3);
     this.seeds = new Float32Array(this.particleCount * 8);
     const random = randomGenerator();
-    for (let i = 0; i < this.seeds.length; i++) this.seeds[i] = random();
+    for (let index = 0; index < this.seeds.length; index++)
+      this.seeds[index] = random();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: true,
+      alpha: false,
       powerPreference: "high-performance",
     });
     this.renderer.setPixelRatio(this.basePixelRatio);
-    this.renderer.setClearColor(0x000000, 0);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.shadowMap.enabled = !mobile;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute("aria-hidden", "true");
     container.appendChild(this.renderer.domElement);
 
-    this.camera.position.set(0, 0.25, 18.5);
+    this.scene.background = new THREE.Color(0x030807);
+    this.scene.fog = new THREE.FogExp2(0x030807, 0.022);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.environmentTexture = pmrem.fromScene(
+      new RoomEnvironment(),
+      0.04,
+    ).texture;
+    this.scene.environment = this.environmentTexture;
+    this.scene.environmentIntensity = 0.36;
+    pmrem.dispose();
+
+    this.camera.position.set(0, 0.15, 18.6);
     this.scene.add(this.root);
     this.root.add(this.photoGroup);
+    this.realisticTree = createRealisticTree(mobile);
+    this.root.add(this.realisticTree.group);
+    this.addCinematicLights(mobile);
 
     const sizes = new Float32Array(this.particleCount);
-    for (let i = 0; i < this.particleCount; i++)
-      sizes[i] = 1.2 + this.seeds[i * 8 + 7] * 3.2;
+    for (let index = 0; index < this.particleCount; index++)
+      sizes[index] = 0.75 + this.seeds[index * 8 + 7] * 2.3;
     this.particleGeometry.setAttribute(
       "position",
       new THREE.BufferAttribute(this.positions, 3).setUsage(
@@ -107,7 +146,7 @@ export class ChristmasScene {
       uniforms: {
         uTime: { value: 0 },
         uPixelRatio: { value: this.basePixelRatio },
-        uOpacity: { value: 0.92 },
+        uOpacity: { value: 0.15 },
       },
       vertexShader: `
         attribute float aSize;
@@ -118,8 +157,8 @@ export class ChristmasScene {
         void main() {
           vColor = color;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          vTwinkle = 0.82 + 0.18 * sin(uTime * 1.7 + position.x * 4.0 + position.y * 2.0);
-          gl_PointSize = min(18.0, aSize * uPixelRatio * (44.0 / -mvPosition.z));
+          vTwinkle = 0.88 + 0.12 * sin(uTime * 1.1 + position.x * 3.0 + position.y);
+          gl_PointSize = min(12.0, aSize * uPixelRatio * (38.0 / -mvPosition.z));
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
@@ -130,9 +169,9 @@ export class ChristmasScene {
         void main() {
           float d = length(gl_PointCoord - vec2(0.5));
           if (d > 0.5) discard;
-          float halo = smoothstep(0.5, 0.02, d);
-          float core = smoothstep(0.17, 0.0, d);
-          gl_FragColor = vec4(vColor + core * 0.35, (halo * 0.68 + core * 0.5) * vTwinkle * uOpacity);
+          float halo = smoothstep(0.5, 0.03, d);
+          float core = smoothstep(0.12, 0.0, d);
+          gl_FragColor = vec4(vColor + core * 0.28, (halo * 0.58 + core * 0.42) * vTwinkle * uOpacity);
         }
       `,
     });
@@ -140,44 +179,65 @@ export class ChristmasScene {
       new THREE.Points(this.particleGeometry, this.particleMaterial),
     );
 
-    const starMaterial = new THREE.SpriteMaterial({
-      map: createStarTexture(),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    this.star = new THREE.Sprite(starMaterial);
-    this.star.position.set(0, 5.25, 0);
-    this.star.scale.setScalar(1.65);
-    this.root.add(this.star);
-
     this.snow = this.createSnow();
-    this.scene.add(this.snow);
-    this.scene.add(this.createStarField());
-    this.computeTargets("tree");
-    this.positions.set(this.targets);
-    this.colors.set(this.targetColors);
+    this.atmosphere = this.createAtmosphere();
+    this.scene.add(this.snow, this.atmosphere);
+    this.computeParticleTargets();
+    this.positions.set(this.treeTargets);
+    this.targets.set(this.treeTargets);
+    this.colors.set(this.treeColors);
+
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(1, 1),
+      0.72,
+      0.6,
+      0.72,
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
     this.resize();
   }
 
-  private createStarField() {
-    const count = 950;
+  private addCinematicLights(mobile: boolean) {
+    this.scene.add(new THREE.HemisphereLight(0xb9cad1, 0x07110c, 0.72));
+    const key = new THREE.DirectionalLight(0xffdfb0, 3.15);
+    key.position.set(-5, 8, 7);
+    key.castShadow = !mobile;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.camera.left = -7;
+    key.shadow.camera.right = 7;
+    key.shadow.camera.top = 8;
+    key.shadow.camera.bottom = -7;
+    key.shadow.bias = -0.0008;
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0x9ab7c2, 2.1);
+    rim.position.set(6, 4, -5);
+    this.scene.add(rim);
+    const fill = new THREE.PointLight(0xffc878, 16, 18, 2);
+    fill.position.set(1.5, 0.5, 5);
+    this.scene.add(fill);
+  }
+
+  private createAtmosphere() {
+    const count = 720;
     const positions = new Float32Array(count * 3);
     const random = randomGenerator(77123);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (random() - 0.5) * 55;
-      positions[i * 3 + 1] = (random() - 0.5) * 34;
-      positions[i * 3 + 2] = -10 - random() * 30;
+    for (let index = 0; index < count; index++) {
+      positions[index * 3] = (random() - 0.5) * 52;
+      positions[index * 3 + 1] = (random() - 0.5) * 31;
+      positions[index * 3 + 2] = -8 - random() * 30;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     return new THREE.Points(
       geometry,
       new THREE.PointsMaterial({
-        color: 0xc8d6c4,
-        size: 0.065,
+        color: 0xb8c9c1,
+        size: 0.055,
         transparent: true,
-        opacity: 0.5,
+        opacity: 0.34,
         map: createGlowTexture(),
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -189,10 +249,10 @@ export class ChristmasScene {
     const count = APP_CONFIG.scene.snowCount;
     const positions = new Float32Array(count * 3);
     const random = randomGenerator(1225);
-    for (let i = 0; i < count; i++) {
-      positions[i * 3] = (random() - 0.5) * 28;
-      positions[i * 3 + 1] = (random() - 0.5) * 20;
-      positions[i * 3 + 2] = -2 - random() * 12;
+    for (let index = 0; index < count; index++) {
+      positions[index * 3] = (random() - 0.5) * 27;
+      positions[index * 3 + 1] = (random() - 0.5) * 19;
+      positions[index * 3 + 2] = -3 - random() * 11;
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute(
@@ -202,123 +262,89 @@ export class ChristmasScene {
     return new THREE.Points(
       geometry,
       new THREE.PointsMaterial({
-        color: 0xe8f0df,
-        size: 0.045,
+        color: 0xdde5df,
+        size: 0.035,
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.32,
         map: createGlowTexture(),
         depthWrite: false,
       }),
     );
   }
 
-  private particleTarget(index: number, mode: SceneMode, output: number[]) {
-    const s = this.seeds;
-    const o = index * 8;
-    const randomA = s[o];
-    const randomB = s[o + 1];
-    const randomC = s[o + 2];
-    const randomD = s[o + 3];
-    let x = 0,
-      y = 0,
-      z = 0;
+  private computeParticleTargets() {
+    const treePalette = TREE_COLORS.map((color) => new THREE.Color(color));
+    const galaxyPalette = GALAXY_COLORS.map((color) => new THREE.Color(color));
+    for (let index = 0; index < this.particleCount; index++) {
+      const offset = index * 8;
+      const a = this.seeds[offset];
+      const b = this.seeds[offset + 1];
+      const c = this.seeds[offset + 2];
+      const d = this.seeds[offset + 3];
+      const t = a;
+      const angle = b * Math.PI * 2 + t * 2;
+      const radius = (0.08 + (1 - t) * 3.42) * Math.sqrt(c);
+      this.treeTargets[index * 3] = Math.cos(angle) * radius;
+      this.treeTargets[index * 3 + 1] = -4.35 + t * 8.75;
+      this.treeTargets[index * 3 + 2] = Math.sin(angle) * radius;
 
-    if (mode === "galaxy") {
-      const theta = randomA * Math.PI * 2;
-      const radius = 2.8 + Math.pow(randomB, 0.7) * 6.2;
-      const vertical = (randomC - 0.5) * 7.2;
-      x = Math.cos(theta) * radius;
-      y = vertical + Math.sin(theta * 3) * 0.35;
-      z = Math.sin(theta) * radius * 0.65 + (randomD - 0.5) * 2;
-    } else if (mode === "wreath") {
-      const theta = randomA * Math.PI * 2;
-      const tubeAngle = randomB * Math.PI * 2;
-      const tube = Math.sqrt(randomC) * 0.95;
-      const radius = 3.05 + tube * Math.cos(tubeAngle);
-      x = Math.cos(theta) * radius;
-      y = Math.sin(theta) * radius + 0.25;
-      z = tube * Math.sin(tubeAngle) * 1.2;
-    } else {
-      const t = randomA;
-      const angle =
-        index % 5 === 0 ? t * Math.PI * 13 : randomB * Math.PI * 2 + t * 3;
-      const coneRadius = 0.12 + (1 - t) * 3.55;
-      const radius =
-        index % 5 === 0
-          ? coneRadius * (0.88 + randomC * 0.16)
-          : coneRadius * Math.sqrt(randomC);
-      x = Math.cos(angle) * radius;
-      y = -4.55 + t * 9.15;
-      z = Math.sin(angle) * radius;
-      if (mode === "scatter") {
-        x = x * 1.65 + (randomD - 0.5) * 0.8;
-        y = y * 0.9 + (randomB - 0.5) * 1.3;
-        z = z * 1.65 + (randomC - 0.5) * 0.8;
-      }
+      const galaxyAngle = a * Math.PI * 2;
+      const galaxyRadius = 2.4 + Math.pow(b, 0.72) * 7.4;
+      this.galaxyTargets[index * 3] = Math.cos(galaxyAngle) * galaxyRadius;
+      this.galaxyTargets[index * 3 + 1] =
+        (c - 0.5) * 8.6 + Math.sin(galaxyAngle * 3) * 0.28;
+      this.galaxyTargets[index * 3 + 2] =
+        Math.sin(galaxyAngle) * galaxyRadius * 0.68 + (d - 0.5) * 2.8;
+
+      const treeColor = treePalette[Math.floor(d * treePalette.length)];
+      const galaxyColor =
+        galaxyPalette[
+          Math.floor(this.seeds[offset + 4] * galaxyPalette.length)
+        ];
+      this.treeColors.set([treeColor.r, treeColor.g, treeColor.b], index * 3);
+      this.galaxyColors.set(
+        [galaxyColor.r, galaxyColor.g, galaxyColor.b],
+        index * 3,
+      );
     }
-    output[0] = x;
-    output[1] = y;
-    output[2] = z;
   }
 
-  private computeTargets(mode: SceneMode) {
-    const paletteName =
-      mode === "galaxy" ? "galaxy" : mode === "wreath" ? "wreath" : "tree";
-    const palette = PALETTES[paletteName].map(
-      (value) => new THREE.Color(value),
-    );
-    const point: number[] = [0, 0, 0];
-    for (let i = 0; i < this.particleCount; i++) {
-      this.particleTarget(i, mode, point);
-      this.targets.set(point, i * 3);
-      const selector = this.seeds[i * 8 + 4];
-      let colorIndex = Math.floor(selector * palette.length);
-      if (mode === "tree" && i % 5 === 0) colorIndex = 3 + (i % 2);
-      if (mode === "wreath" && i % 7 === 0) colorIndex = 2;
-      const color = palette[colorIndex % palette.length];
-      this.targetColors[i * 3] = color.r;
-      this.targetColors[i * 3 + 1] = color.g;
-      this.targetColors[i * 3 + 2] = color.b;
-    }
-    this.computePhotoTargets(mode);
-  }
-
-  private computePhotoTargets(mode: SceneMode) {
+  private computePhotoTargets() {
     const count = this.photos.length;
-    this.photoTargets = this.photos.map((_, index) => {
-      const t = count <= 1 ? 0.5 : index / (count - 1);
-      if (mode === "galaxy") {
-        const angle = index * 2.39996;
-        const radius = 4.2 + (index % 3) * 1.2;
-        return new THREE.Vector3(
-          Math.cos(angle) * radius,
-          ((index % 5) - 2) * 1.25,
-          Math.sin(angle) * 2.5,
-        );
-      }
-      if (mode === "wreath") {
-        const angle = t * Math.PI * 2 - Math.PI / 2;
-        return new THREE.Vector3(
-          Math.cos(angle) * 3.15,
-          Math.sin(angle) * 3.15 + 0.25,
-          0.7,
-        );
-      }
-      const angle = index * 2.4 + 0.5;
-      const radius = (1 - t) * 2.7 + 0.75;
-      const vector = new THREE.Vector3(
+    this.photoTreeTargets = this.photos.map((_, index) => {
+      const t = count <= 1 ? 0.45 : index / Math.max(1, count - 1);
+      const angle = index * 2.39996 + 0.5;
+      const radius = 3.15 * Math.pow(1 - (0.12 + t * 0.7), 0.76);
+      return new THREE.Vector3(
         Math.cos(angle) * radius,
-        -3.75 + t * 7.3,
+        -3.45 + t * 6.9,
         Math.sin(angle) * radius,
       );
-      if (mode === "scatter") vector.multiplyScalar(1.45);
-      return vector;
+    });
+    this.photoGalaxyTargets = this.photos.map((_, index) => {
+      const angle = index * 2.39996;
+      const radius = 3.7 + (index % 3) * 1.45;
+      return new THREE.Vector3(
+        Math.cos(angle) * radius,
+        ((index % 5) - 2) * 1.35,
+        Math.sin(angle) * 2.7,
+      );
     });
   }
 
   setMode(mode: SceneMode) {
     this.mode = mode;
-    this.computeTargets(mode);
+    this.dispersionTarget = mode === "tree" ? 0 : mode === "scatter" ? 0.5 : 1;
+  }
+
+  setDispersion(value: number) {
+    this.dispersionTarget = THREE.MathUtils.clamp(value, 0, 1);
+    this.mode = value < 0.14 ? "tree" : value > 0.78 ? "galaxy" : "scatter";
+  }
+
+  setImmersive(immersive: boolean) {
+    this.immersive = immersive;
+    this.resize();
   }
 
   getMode() {
@@ -346,14 +372,15 @@ export class ChristmasScene {
       });
       const sprite = new THREE.Sprite(material);
       sprite.userData.photoId = photo.id;
-      sprite.scale.setScalar(0.75);
+      sprite.scale.setScalar(0.55);
       this.photoGroup.add(sprite);
       return sprite;
     });
-    this.computePhotoTargets(this.mode);
-    this.photoSprites.forEach((sprite, index) =>
-      sprite.position.copy(this.photoTargets[index]),
-    );
+    this.computePhotoTargets();
+    this.photoSprites.forEach((sprite, index) => {
+      if (this.photoTreeTargets[index])
+        sprite.position.copy(this.photoTreeTargets[index]);
+    });
   }
 
   pickPhoto(clientX: number, clientY: number) {
@@ -390,6 +417,7 @@ export class ChristmasScene {
       rotationX: this.root.rotation.x,
       rotationY: this.root.rotation.y,
       distance: this.camera.position.z,
+      dispersion: this.dispersion,
     };
   }
 
@@ -397,8 +425,8 @@ export class ChristmasScene {
     this.root.rotation.y += deltaX * 0.005;
     this.root.rotation.x = THREE.MathUtils.clamp(
       this.root.rotation.x + deltaY * 0.002,
-      -0.22,
-      0.22,
+      -0.18,
+      0.18,
     );
   }
 
@@ -425,58 +453,82 @@ export class ChristmasScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
-    this.root.position.x = width > 900 ? 2.7 : width > 640 ? 1.6 : 0;
-    this.root.position.y = width <= 640 ? -0.65 : 0;
-    const scale = width <= 640 ? 0.83 : 1;
+    this.composer?.setSize(width, height);
+    this.rootX = this.immersive ? 0 : width > 900 ? 2.7 : width > 640 ? 1.5 : 0;
+    this.root.position.y =
+      width <= 640 ? (this.immersive ? -0.85 : -1.35) : -0.05;
+    const scale = width <= 640 ? (this.immersive ? 0.78 : 0.66) : 1;
     this.root.scale.setScalar(scale);
   }
 
   setPerformanceScale(scale: number) {
     const ratio = Math.max(0.8, this.basePixelRatio * scale);
     this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
     this.particleMaterial.uniforms.uPixelRatio.value = ratio;
     this.resize();
   }
 
   update(delta: number, elapsed: number) {
     const blend = 1 - Math.exp(-delta * APP_CONFIG.scene.transitionSpeed);
-    for (let i = 0; i < this.positions.length; i++) {
-      this.positions[i] += (this.targets[i] - this.positions[i]) * blend;
-      this.colors[i] += (this.targetColors[i] - this.colors[i]) * blend;
+    const dispersionBlend =
+      1 - Math.exp(-delta * APP_CONFIG.scene.dispersionSmoothing);
+    this.dispersion +=
+      (this.dispersionTarget - this.dispersion) * dispersionBlend;
+    const dispersion = smoothstep(0, 1, this.dispersion);
+
+    for (let index = 0; index < this.positions.length; index++) {
+      this.targets[index] = THREE.MathUtils.lerp(
+        this.treeTargets[index],
+        this.galaxyTargets[index],
+        dispersion,
+      );
+      this.targetColors[index] = THREE.MathUtils.lerp(
+        this.treeColors[index],
+        this.galaxyColors[index],
+        dispersion,
+      );
+      this.positions[index] +=
+        (this.targets[index] - this.positions[index]) * blend;
+      this.colors[index] +=
+        (this.targetColors[index] - this.colors[index]) * blend;
     }
     this.particleGeometry.attributes.position.needsUpdate = true;
     this.particleGeometry.attributes.color.needsUpdate = true;
     this.particleMaterial.uniforms.uTime.value = elapsed;
+    this.particleMaterial.uniforms.uOpacity.value =
+      0.13 + smoothstep(0.02, 0.75, dispersion) * 0.87;
+    this.realisticTree.setOpacity(1 - smoothstep(0.08, 0.66, dispersion));
+    this.realisticTree.update(elapsed);
 
+    this.root.position.x += (this.rootX - this.root.position.x) * blend;
     if (this.autoRotate && performance.now() > this.resumeRotateAt)
-      this.root.rotation.y += delta * APP_CONFIG.scene.autoRotateSpeed;
-    this.star.rotation.z = Math.sin(elapsed * 0.45) * 0.08;
-    const starTarget = this.mode === "tree" || this.mode === "scatter" ? 1 : 0;
-    this.star.material.opacity +=
-      (starTarget - this.star.material.opacity) * blend;
-    this.star.scale.setScalar(1.55 + Math.sin(elapsed * 1.6) * 0.13);
+      this.root.rotation.y +=
+        delta * APP_CONFIG.scene.autoRotateSpeed * (1 - dispersion * 0.6);
 
     this.photoSprites.forEach((sprite, index) => {
-      const target = this.photoTargets[index];
-      if (target) sprite.position.lerp(target, blend);
-      const base = this.mode === "galaxy" ? 1.1 : 0.72;
-      const pulse = 1 + Math.sin(elapsed * 1.3 + index) * 0.06;
-      sprite.scale.setScalar(base * pulse);
-      sprite.material.opacity += (1 - sprite.material.opacity) * blend;
+      const treeTarget = this.photoTreeTargets[index];
+      const galaxyTarget = this.photoGalaxyTargets[index];
+      if (!treeTarget || !galaxyTarget) return;
+      const target = treeTarget.clone().lerp(galaxyTarget, dispersion);
+      target.y += Math.sin(elapsed * 0.55 + index * 1.7) * 0.09 * dispersion;
+      sprite.position.lerp(target, blend);
+      const base = THREE.MathUtils.lerp(0.52, 1.02, dispersion);
+      sprite.scale.setScalar(base * (1 + Math.sin(elapsed + index) * 0.025));
+      sprite.material.opacity +=
+        (THREE.MathUtils.lerp(0.72, 1, dispersion) - sprite.material.opacity) *
+        blend;
     });
 
     const snowPositions = this.snow.geometry.attributes.position;
-    for (let i = 0; i < snowPositions.count; i++) {
-      let y = snowPositions.getY(i) - delta * (0.18 + (i % 7) * 0.025);
+    for (let index = 0; index < snowPositions.count; index++) {
+      let y = snowPositions.getY(index) - delta * (0.13 + (index % 7) * 0.018);
       if (y < -10) y = 10;
-      snowPositions.setY(i, y);
-      snowPositions.setX(
-        i,
-        snowPositions.getX(i) + Math.sin(elapsed * 0.25 + i) * delta * 0.006,
-      );
+      snowPositions.setY(index, y);
     }
     snowPositions.needsUpdate = true;
-    this.renderer.render(this.scene, this.camera);
+    this.atmosphere.rotation.y = elapsed * 0.002;
+    this.composer.render();
   }
 
   dispose() {
@@ -484,14 +536,20 @@ export class ChristmasScene {
     this.photoGeneration += 1;
     this.particleGeometry.dispose();
     this.particleMaterial.dispose();
+    this.realisticTree.dispose();
     this.photoSprites.forEach((sprite) => {
       sprite.material.map?.dispose();
       sprite.material.dispose();
     });
-    this.snow.geometry.dispose();
-    (this.snow.material as THREE.Material).dispose();
-    this.star.material.map?.dispose();
-    this.star.material.dispose();
+    for (const points of [this.snow, this.atmosphere]) {
+      points.geometry.dispose();
+      const material = points.material as THREE.PointsMaterial;
+      material.map?.dispose();
+      material.dispose();
+    }
+    this.environmentTexture.dispose();
+    this.bloomPass.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

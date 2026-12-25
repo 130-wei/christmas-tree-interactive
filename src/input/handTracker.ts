@@ -1,6 +1,6 @@
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { APP_CONFIG } from "../config";
-import { combineHands } from "../gestures/classifier";
+import { combineHands, measureDoubleHandSpread } from "../gestures/classifier";
 import { classifyHand } from "../gestures/classifier";
 import type { GestureInput, HandReading, Landmark } from "../types";
 
@@ -32,6 +32,7 @@ export interface HandDetection {
   input: GestureInput;
   readings: HandReading[];
   pointer: { x: number; y: number } | null;
+  spread: number | null;
 }
 
 export type HandTrackerStage =
@@ -79,6 +80,7 @@ export class HandTracker {
     input: "none",
     readings: [],
     pointer: null,
+    spread: null,
   };
 
   constructor(
@@ -203,7 +205,7 @@ export class HandTracker {
 
   detect(now: number): HandDetection {
     if (!this.active || !this.landmarker || this.video.readyState < 2)
-      return { input: "none", readings: [], pointer: null };
+      return { input: "none", readings: [], pointer: null, spread: null };
     if (this.video.currentTime === this.lastVideoTime)
       return this.lastDetection;
     this.lastVideoTime = this.video.currentTime;
@@ -212,14 +214,17 @@ export class HandTracker {
       classifyHand(landmarks as Landmark[]),
     );
     this.drawLandmarks(result.landmarks as Landmark[][]);
-    const pinchHand = readings.find((reading) => reading.gesture === "pinch");
-    const pointerLandmark = pinchHand?.landmarks[8];
+    const pointerHand =
+      readings.find((reading) => reading.gesture === "pinch") ??
+      readings.find((reading) => reading.gesture === "open");
+    const pointerLandmark = pointerHand?.landmarks[8];
     this.lastDetection = {
       input: combineHands(readings),
       readings,
       pointer: pointerLandmark
         ? { x: (1 - pointerLandmark.x) * 2 - 1, y: 1 - pointerLandmark.y * 2 }
         : null,
+      spread: measureDoubleHandSpread(readings),
     };
     return this.lastDetection;
   }
@@ -263,7 +268,12 @@ export class HandTracker {
     this.landmarker?.close();
     this.landmarker = null;
     this.lastVideoTime = -1;
-    this.lastDetection = { input: "none", readings: [], pointer: null };
+    this.lastDetection = {
+      input: "none",
+      readings: [],
+      pointer: null,
+      spread: null,
+    };
     const context = this.canvas.getContext("2d");
     context?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }

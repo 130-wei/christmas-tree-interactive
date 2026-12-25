@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyHand, combineHands } from "../src/gestures/classifier";
+import {
+  classifyHand,
+  combineHands,
+  measureDoubleHandSpread,
+} from "../src/gestures/classifier";
 import type { Landmark } from "../src/types";
 
 function hand(shape: "open" | "fist" | "v" | "pinch"): Landmark[] {
@@ -61,5 +65,14 @@ describe("hand classifier", () => {
     expect(combineHands([open, open])).toBe("doubleOpen");
     expect(combineHands([open, pinch])).toBe("pinch");
     expect(combineHands([])).toBe("none");
+  });
+
+  it("maps two open palms to a continuous spread value", () => {
+    const left = classifyHand(hand("open"));
+    const right = classifyHand(
+      hand("open").map((point) => ({ ...point, x: point.x + 0.7 })),
+    );
+    expect(measureDoubleHandSpread([left, right])).toBeGreaterThan(0.9);
+    expect(measureDoubleHandSpread([left])).toBeNull();
   });
 });

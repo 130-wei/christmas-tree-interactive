@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   Trees,
   Orbit,
-  Flower2,
   Gift,
   X,
   Heart,
@@ -42,7 +41,6 @@ const iconSet = {
   ShieldCheck,
   Trees,
   Orbit,
-  Flower2,
   Gift,
   X,
   Heart,
@@ -108,11 +106,12 @@ function showToast(message: string, duration = 2800) {
 
 function startExperience() {
   app.classList.add("is-immersive");
+  scene.setImmersive(true);
 }
 
-function setMode(nextMode: SceneMode) {
+function setMode(nextMode: SceneMode, synchronizeScene = true) {
   mode = nextMode;
-  scene.setMode(nextMode);
+  if (synchronizeScene) scene.setMode(nextMode);
   const label = APP_CONFIG.modeLabels[nextMode];
   element("mode-index").textContent = label.index;
   element("mode-label").textContent = label.label;
@@ -126,10 +125,9 @@ function setMode(nextMode: SceneMode) {
       button.setAttribute("aria-pressed", String(selected));
     });
   const hints: Record<SceneMode, string> = {
-    tree: "张掌散开星光 · 比 V 变成花环 · 拖动可旋转",
-    scatter: "双手张掌进入星河 · 握拳回到圣诞树",
-    galaxy: "捏合照片光球打开回忆 · 也可以直接点击",
-    wreath: "握拳回到圣诞树 · 双手张掌进入星河",
+    tree: "两指展开星河 · 双掌靠近或远离，控制星光聚散",
+    scatter: "继续拉开双掌进入星河 · 握拳回到圣诞树",
+    galaxy: "捏合照片光球查看回忆 · 张掌退出",
   };
   element("gesture-hint").lastElementChild!.textContent = hints[nextMode];
 }
@@ -154,20 +152,18 @@ function handleGesture(
   pointer: { x: number; y: number } | null,
 ) {
   if (activePhotoId) {
-    if (gesture === "pinch") closePhoto();
+    if (gesture === "open") closePhoto();
     else if (gesture === "fist") {
       closePhoto();
       setMode("tree");
     }
     return;
   }
-  if (gesture === "open") setMode("scatter");
-  else if (gesture === "doubleOpen") setMode("galaxy");
-  else if (gesture === "v") setMode("wreath");
+  if (gesture === "v") setMode("galaxy");
   else if (gesture === "fist") setMode("tree");
   else if (gesture === "pinch") {
-    if (mode !== "galaxy") {
-      showToast("先用双手张掌进入星河，再捏合照片光球");
+    if (mode === "tree") {
+      showToast("先伸出两指或拉开双掌，再捏合照片光球");
       return;
     }
     const photoId = pointer
@@ -223,7 +219,7 @@ async function startCamera() {
     cameraActive = true;
     cameraConnectionLabel.textContent = "手势已连接";
     cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
-    showToast("手势魔法已开启，试试单手张掌");
+    showToast("手势已开启：两指展开星河，握拳回到圣诞树");
   } catch (error) {
     nextTracker?.stop();
     if (requestId !== cameraRequestId) return;
@@ -384,6 +380,8 @@ photoInput.addEventListener("change", async () => {
 
 document.querySelector(".brand")!.addEventListener("click", (event) => {
   event.preventDefault();
+  app.classList.remove("is-immersive");
+  scene.setImmersive(false);
   closePhoto();
   closeLetter();
   helpOverlay.hidden = true;
@@ -438,6 +436,16 @@ function frame(now: number) {
       const detection = tracker.detect(now);
       currentGesture = detection.input;
       gestureBadge.textContent = MODE_GESTURE_LABELS[currentGesture];
+      if (detection.spread !== null && !activePhotoId) {
+        scene.setDispersion(detection.spread);
+        const spreadMode: SceneMode =
+          detection.spread < 0.14
+            ? "tree"
+            : detection.spread > 0.78
+              ? "galaxy"
+              : "scatter";
+        if (spreadMode !== mode) setMode(spreadMode, false);
+      }
       const gesture = gestureState.update(currentGesture, now);
       if (gesture) handleGesture(gesture, detection.pointer);
     }
@@ -477,6 +485,13 @@ Object.assign(window, {
     getPhotoCount: () => photos.length,
     getPhotoScreenPositions: () => scene.getPhotoScreenPositions(),
     getInteractionState: () => scene.getInteractionState(),
+    setDispersion: (value: number) => {
+      scene.setDispersion(value);
+      setMode(
+        value < 0.14 ? "tree" : value > 0.78 ? "galaxy" : "scatter",
+        false,
+      );
+    },
     getBuildId: () => APP_CONFIG.buildId,
     getCommit: () => APP_CONFIG.commit,
     getFps: () => fps,

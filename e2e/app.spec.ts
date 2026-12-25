@@ -4,7 +4,8 @@ declare global {
   interface Window {
     __christmas: {
       getMode: () => string;
-      setMode: (mode: "tree" | "scatter" | "galaxy" | "wreath") => void;
+      setMode: (mode: "tree" | "scatter" | "galaxy") => void;
+      setDispersion: (value: number) => void;
       openPhoto: (id: string) => void;
       getPhotoCount: () => number;
       getPhotoScreenPositions: () => { id: string; x: number; y: number }[];
@@ -12,6 +13,7 @@ declare global {
         rotationX: number;
         rotationY: number;
         distance: number;
+        dispersion: number;
       };
       getBuildId: () => string;
       getCommit: () => string;
@@ -74,19 +76,16 @@ test("keeps existing photos when a newly selected image is damaged", async ({
   await expect(page.locator("#photo-image")).toHaveAttribute("src", /^blob:/);
 });
 
-test("renders a nonblank tree and switches every scene", async ({
+test("renders the realistic tree and only the requested scene controls", async ({
   page,
 }, testInfo) => {
   await expect(page.locator("#scene canvas")).toBeVisible();
   await expect(page.locator("h1")).toContainText("把回忆");
-  expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(8);
+  expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(6);
+  await expect(page.locator('[data-mode="wreath"]')).toHaveCount(0);
   await page.locator('[data-mode="galaxy"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe(
     "galaxy",
-  );
-  await page.locator('[data-mode="wreath"]').click();
-  expect(await page.evaluate(() => window.__christmas.getMode())).toBe(
-    "wreath",
   );
   await page.locator('[data-mode="tree"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
@@ -95,6 +94,32 @@ test("renders a nonblank tree and switches every scene", async ({
     body: await page.screenshot(),
     contentType: "image/png",
   });
+});
+
+test("double-hand dispersion continuously blends tree and galaxy", async ({
+  page,
+}) => {
+  await page.evaluate(() => window.__christmas.setDispersion(0.5));
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__christmas.getInteractionState().dispersion),
+    )
+    .toBeGreaterThan(0.25);
+  expect(await page.evaluate(() => window.__christmas.getMode())).toBe(
+    "scatter",
+  );
+  await page.evaluate(() => window.__christmas.setDispersion(1));
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__christmas.getInteractionState().dispersion),
+    )
+    .toBeGreaterThan(0.85);
+  await page.evaluate(() => window.__christmas.setDispersion(0));
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__christmas.getInteractionState().dispersion),
+    )
+    .toBeLessThan(0.15);
 });
 
 test("opens a real projected photo and returns without losing state", async ({
