@@ -12,21 +12,24 @@
       content="把回忆藏进一树星光。一份可以亲手触碰的圣诞树礼物。"
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <title>一树星光 · 圣诞快乐</title>
+    <title>拾光圣诞 · 手势粒子树</title>
   </head>
   <body>
     <main id="app">
-      <div id="scene" role="img" aria-label="可交互的写实圣诞树"></div>
+      <div id="scene" role="img" aria-label="可交互的发光粒子圣诞树"></div>
       <div class="cinema-light" aria-hidden="true"></div>
       <div class="vignette" aria-hidden="true"></div>
       <div class="grain" aria-hidden="true"></div>
 
       <header class="topbar">
-        <a class="brand" href="#" aria-label="一树星光首页">
+        <a class="brand" href="#" aria-label="拾光圣诞首页">
           <span class="brand-mark" aria-hidden="true"
             ><i data-lucide="sparkles"></i
           ></span>
-          <span><strong>一树星光</strong><small>圣诞 · 2026</small></span>
+          <span
+            ><strong>拾光圣诞</strong
+            ><small>A LITTLE CHRISTMAS MAGIC</small></span
+          >
         </a>
         <div class="top-actions">
           <button
@@ -49,12 +52,32 @@
           </button>
           <button
             class="icon-button"
+            id="fullscreen-button"
+            type="button"
+            aria-label="全屏欣赏"
+            title="全屏欣赏"
+          >
+            <i data-lucide="maximize-2"></i>
+          </button>
+          <button
+            class="icon-button"
             id="help-button"
             type="button"
             aria-label="玩法说明"
             title="玩法说明"
           >
             <i data-lucide="circle-help"></i>
+          </button>
+          <button
+            class="icon-button"
+            id="settings-button"
+            type="button"
+            aria-label="光效设置"
+            aria-expanded="false"
+            aria-controls="settings-drawer"
+            title="光效设置"
+          >
+            <i data-lucide="settings-2"></i>
           </button>
         </div>
       </header>
@@ -76,6 +99,10 @@
         <p class="privacy-note">
           <i data-lucide="shield-check"></i>画面仅在你的设备上处理，不会被上传
         </p>
+        <div class="memories-panel">
+          <span id="photo-count-label">7 颗回忆</span>
+          <div id="photo-thumbnails" class="photo-thumbnails"></div>
+        </div>
       </section>
 
       <aside class="scene-caption" aria-live="polite">
@@ -100,7 +127,7 @@
           data-mode="galaxy"
           aria-pressed="false"
         >
-          <i data-lucide="orbit"></i><span>星河</span>
+          <i data-lucide="orbit"></i><span>星光云</span>
         </button>
         <span class="dock-divider"></span>
         <button class="mode-button wish-button" id="wish-button" type="button">
@@ -110,7 +137,7 @@
 
       <div class="gesture-hint" id="gesture-hint">
         <span class="pulse-dot"></span
-        ><span>两指展开星河 · 双掌控制星光聚散</span>
+        ><span>右手两指变成星光云 · 左手捏合顺序看照片</span>
       </div>
 
       <section
@@ -123,14 +150,25 @@
           <span
             ><span class="pulse-dot"></span
             ><span id="camera-connection-label">手势准备中</span></span
-          ><button
-            id="camera-close"
-            class="bare-icon"
-            aria-label="关闭摄像头"
-            type="button"
-          >
-            <i data-lucide="x"></i>
-          </button>
+          ><span class="camera-heading-actions">
+            <button
+              id="camera-hide"
+              class="bare-icon"
+              aria-label="隐藏小窗，保持手势运行"
+              title="隐藏小窗，保持手势运行"
+              type="button"
+            >
+              <i data-lucide="eye-off"></i>
+            </button>
+            <button
+              id="camera-close"
+              class="bare-icon"
+              aria-label="关闭摄像头"
+              type="button"
+            >
+              <i data-lucide="x"></i>
+            </button>
+          </span>
         </div>
         <div class="camera-view">
           <video id="camera-video" playsinline muted></video>
@@ -143,6 +181,73 @@
         <button class="camera-retry" id="camera-retry" type="button" hidden>
           重新连接
         </button>
+      </section>
+      <button id="camera-show" class="camera-show" type="button" hidden>
+        <i data-lucide="eye"></i>显示手势小窗
+      </button>
+
+      <section
+        class="settings-drawer"
+        id="settings-drawer"
+        aria-label="光效与播放设置"
+        hidden
+      >
+        <div class="settings-heading">
+          <strong>调一调星光</strong><span>修改不会影响手势</span>
+        </div>
+        <label
+          >主题配色
+          <select id="theme-select">
+            <option value="classic">松绿暖金</option>
+            <option value="ice">冰雪星蓝</option>
+            <option value="rose">樱花粉金</option>
+            <option value="champagne">鎏金星夜</option>
+          </select>
+        </label>
+        <label
+          >树身亮度
+          <input
+            id="brightness-control"
+            type="range"
+            min="50"
+            max="150"
+            value="100"
+          />
+        </label>
+        <label
+          >柔光光晕
+          <input id="glow-control" type="range" min="0" max="150" value="100" />
+        </label>
+        <label
+          >星芒闪烁
+          <input
+            id="twinkle-control"
+            type="range"
+            min="0"
+            max="130"
+            value="100"
+          />
+        </label>
+        <label
+          >手势小窗
+          <input
+            id="camera-size-control"
+            type="range"
+            min="140"
+            max="320"
+            step="20"
+            value="230"
+          />
+        </label>
+        <div class="settings-footer">
+          <button id="rotation-button" type="button">
+            <i data-lucide="pause"></i>暂停自转
+          </button>
+          <select id="quality-select" aria-label="画质">
+            <option value="high">精细画质</option>
+            <option value="low">流畅画质</option>
+          </select>
+        </div>
       </section>
 
       <section
@@ -162,10 +267,21 @@
           <i data-lucide="x"></i>
         </button>
         <div class="photo-frame">
+          <span class="frame-corner corner-a" aria-hidden="true">✦</span>
+          <span class="frame-corner corner-b" aria-hidden="true">✧</span>
           <img id="photo-image" alt="珍藏的回忆" />
           <div class="photo-caption">
             <span>这一刻</span><strong id="photo-title">一起收藏的时光</strong>
           </div>
+        </div>
+        <div class="photo-nav" aria-label="照片翻页">
+          <button id="photo-previous" type="button" aria-label="上一张照片">
+            <i data-lucide="chevron-left"></i>上一张
+          </button>
+          <span id="photo-index">1 / 7</span>
+          <button id="photo-next" type="button" aria-label="下一张照片">
+            下一张<i data-lucide="chevron-right"></i>
+          </button>
         </div>
         <p>这一刻，值得被星光好好收藏。</p>
       </section>
@@ -187,7 +303,7 @@
           >
             <i data-lucide="x"></i>
           </button>
-          <span class="letter-seal"><i data-lucide="heart"></i></span>
+          <span class="letter-seal"><i data-lucide="mail"></i></span>
           <p class="eyebrow">写给你</p>
           <h2 id="letter-title">圣诞快乐，<br />我最珍爱的你。</h2>
           <p>
@@ -221,24 +337,28 @@
           <h2 id="help-title">用手势，唤醒星光</h2>
           <div class="help-grid">
             <div>
-              <i data-lucide="scissors"></i><strong>伸出两指</strong
-              ><span>展开回忆星河</span>
+              <i data-lucide="mouse-pointer-2"></i><strong>右手伸出一指</strong
+              ><span>星尘聚回圣诞树</span>
+            </div>
+            <div>
+              <i data-lucide="scissors"></i><strong>右手伸出两指</strong
+              ><span>切换成流动的星光云</span>
+            </div>
+            <div>
+              <i data-lucide="hand"></i><strong>右手张开五指</strong
+              ><span>散开星云，移动手掌带动整片星光</span>
             </div>
             <div>
               <i data-lucide="copy"></i><strong>双手张掌</strong
-              ><span>靠近聚成树，拉开展开星河</span>
+              ><span>靠近聚成树，拉开展开星光云</span>
             </div>
             <div>
-              <i data-lucide="vibrate"></i><strong>拇指食指捏合</strong
-              ><span>打开手点附近的照片</span>
-            </div>
-            <div>
-              <i data-lucide="hand"></i><strong>张开手掌</strong
-              ><span>退出照片，回到星河</span>
+              <i data-lucide="vibrate"></i><strong>左手拇指食指捏合</strong
+              ><span>按顺序展示照片，捏住观看，松开归位</span>
             </div>
             <div>
               <i data-lucide="grip"></i><strong>握拳</strong
-              ><span>回到完整圣诞树</span>
+              ><span>关闭照片，恢复完整圣诞树</span>
             </div>
             <div>
               <i data-lucide="mouse-pointer-2"></i><strong>不用摄像头</strong
@@ -246,7 +366,7 @@
             </div>
           </div>
           <p class="help-footnote">
-            手势含义依据参考视频整理，识别稳定性仍需真人摄像头调优。
+            已按选定范围移除三指、四指、花环和爱心。识别稳定性仍需真人摄像头调优。
           </p>
         </div>
       </section>

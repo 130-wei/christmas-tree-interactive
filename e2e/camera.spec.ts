@@ -51,6 +51,11 @@ test("camera and hand model initialize without hanging", async ({
   expect(consoleErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
 
+  await page.locator("#camera-hide").click();
+  await expect(page.locator("#camera-panel")).toBeHidden();
+  await expect(page.locator("#camera-show")).toBeVisible();
+  await page.locator("#camera-show").click();
+  await expect(page.locator("#camera-panel")).toBeVisible();
   await page.locator("#camera-close").click();
   await expect(page.locator("#camera-panel")).toBeHidden();
   await testInfo.attach("camera-diagnostics", {

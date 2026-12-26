@@ -13,13 +13,21 @@ import {
   Orbit,
   Gift,
   X,
-  Heart,
   Hand,
   Copy,
   Vibrate,
   Scissors,
   Grip,
   MousePointer2,
+  Maximize2,
+  Settings2,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Pause,
+  Mail,
+  Eye,
+  EyeOff,
 } from "lucide";
 import { APP_CONFIG, MODE_GESTURE_LABELS } from "./config";
 import { GestureStateMachine } from "./gestures/stateMachine";
@@ -27,7 +35,7 @@ import { PointerControls } from "./input/pointerControls";
 import { ChristmasScene } from "./scene/ChristmasScene";
 import { createPlaceholderPhotos } from "./scene/textures";
 import { AudioManager } from "./audio/AudioManager";
-import type { GestureInput, PhotoItem, SceneMode } from "./types";
+import type { GestureInput, PhotoItem, SceneMode, ThemeName } from "./types";
 import type { HandTracker, HandTrackerStage } from "./input/handTracker";
 
 const iconSet = {
@@ -43,13 +51,21 @@ const iconSet = {
   Orbit,
   Gift,
   X,
-  Heart,
   Hand,
   Copy,
   Vibrate,
   Scissors,
   Grip,
   MousePointer2,
+  Maximize2,
+  Settings2,
+  ChevronLeft,
+  ChevronRight,
+  Play,
+  Pause,
+  Mail,
+  Eye,
+  EyeOff,
 };
 const refreshIcons = () =>
   createIcons({ icons: iconSet, attrs: { "stroke-width": 1.6 } });
@@ -91,6 +107,9 @@ let lowFpsSince = 0;
 let degraded = false;
 let fps = 60;
 let currentGesture: GestureInput = "none";
+let nextPhotoIndex = 0;
+let photoOpenedByGesture = false;
+let photoReleaseFrames = 0;
 
 element("build-id").textContent = `BUILD ${APP_CONFIG.buildId}`;
 const debugEnabled = new URLSearchParams(location.search).get("debug") === "1";
@@ -125,26 +144,68 @@ function setMode(nextMode: SceneMode, synchronizeScene = true) {
       button.setAttribute("aria-pressed", String(selected));
     });
   const hints: Record<SceneMode, string> = {
-    tree: "两指展开星河 · 双掌靠近或远离，控制星光聚散",
-    scatter: "继续拉开双掌进入星河 · 握拳回到圣诞树",
-    galaxy: "捏合照片光球查看回忆 · 张掌退出",
+    tree: "右手两指变成星光云 · 左手捏合顺序看照片",
+    scatter: "双掌靠近聚成树，拉开展开星光云",
+    galaxy: "右手张掌移动星云 · 左手捏住照片，松开归位",
   };
   element("gesture-hint").lastElementChild!.textContent = hints[nextMode];
 }
 
-function openPhoto(photoId: string) {
+function updatePhotoThumbnails() {
+  const container = element("photo-thumbnails");
+  container.replaceChildren();
+  photos.forEach((photo, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "photo-thumbnail";
+    button.classList.toggle("active", photo.id === activePhotoId);
+    button.setAttribute("aria-label", `查看第 ${index + 1} 张：${photo.title}`);
+    button.style.backgroundImage = `url("${photo.url}")`;
+    button.addEventListener("click", () => openPhoto(photo.id));
+    container.appendChild(button);
+  });
+  element("photo-count-label").textContent = `${photos.length} 颗回忆`;
+}
+
+function openPhoto(photoId: string, fromGesture = false) {
   const photo = photos.find((item) => item.id === photoId);
   if (!photo) return;
   activePhotoId = photoId;
+  photoOpenedByGesture = fromGesture;
+  photoReleaseFrames = 0;
+  nextPhotoIndex = photos.findIndex((item) => item.id === photoId) + 1;
   element<HTMLImageElement>("photo-image").src = photo.url;
   element("photo-title").textContent = photo.title;
+  element("photo-index").textContent =
+    `${photos.findIndex((item) => item.id === photoId) + 1} / ${photos.length}`;
   photoViewer.hidden = false;
-  element("photo-close").focus();
+  updatePhotoThumbnails();
+  if (!fromGesture) element("photo-close").focus();
 }
 
 function closePhoto() {
   photoViewer.hidden = true;
   activePhotoId = null;
+  photoOpenedByGesture = false;
+  photoReleaseFrames = 0;
+  gestureState.resetGesture("pinch");
+  updatePhotoThumbnails();
+}
+
+function openNextPhoto() {
+  if (!photos.length) return;
+  const index = nextPhotoIndex % photos.length;
+  nextPhotoIndex = index + 1;
+  openPhoto(photos[index].id, true);
+}
+
+function stepPhoto(direction: number) {
+  const current = Math.max(
+    0,
+    photos.findIndex((photo) => photo.id === activePhotoId),
+  );
+  const next = (current + direction + photos.length) % photos.length;
+  openPhoto(photos[next].id);
 }
 
 function handleGesture(
@@ -152,26 +213,21 @@ function handleGesture(
   pointer: { x: number; y: number } | null,
 ) {
   if (activePhotoId) {
-    if (gesture === "open") closePhoto();
-    else if (gesture === "fist") {
+    if (gesture === "fist") {
       closePhoto();
       setMode("tree");
     }
     return;
   }
+  if (gesture === "one") setMode("tree");
   if (gesture === "v") setMode("galaxy");
-  else if (gesture === "fist") setMode("tree");
-  else if (gesture === "pinch") {
-    if (mode === "tree") {
-      showToast("先伸出两指或拉开双掌，再捏合照片光球");
-      return;
-    }
-    const photoId = pointer
-      ? scene.pickPhotoNormalized(pointer.x, pointer.y)
-      : undefined;
-    if (photoId) openPhoto(photoId);
-    else showToast("已识别捏合，请把手点移近一枚照片光球");
-  }
+  else if (gesture === "open") setMode("galaxy");
+  else if (gesture === "fist") {
+    closePhoto();
+    setMode("tree");
+    scene.setCloudPointer(0, 0);
+  } else if (gesture === "pinch") openNextPhoto();
+  void pointer;
 }
 
 async function startCamera() {
@@ -185,6 +241,7 @@ async function startCamera() {
     return;
   }
   cameraPanel.hidden = false;
+  element("camera-show").hidden = true;
   cameraRetry.hidden = true;
   cameraConnectionLabel.textContent = "正在连接手势";
   cameraStatus.textContent = "正在准备手势模型与摄像头…";
@@ -219,7 +276,7 @@ async function startCamera() {
     cameraActive = true;
     cameraConnectionLabel.textContent = "手势已连接";
     cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
-    showToast("手势已开启：两指展开星河，握拳回到圣诞树");
+    showToast("一指成树，两指星云；左手捏合看照片，握拳返回");
   } catch (error) {
     nextTracker?.stop();
     if (requestId !== cameraRequestId) return;
@@ -258,10 +315,12 @@ function stopCamera() {
   tracker?.stop();
   tracker = null;
   cameraPanel.hidden = true;
+  element("camera-show").hidden = true;
   cameraRetry.hidden = true;
   cameraConnectionLabel.textContent = "手势准备中";
   currentGesture = "none";
   gestureState.reset();
+  if (photoOpenedByGesture) closePhoto();
 }
 
 const pointerControls = new PointerControls(sceneContainer, {
@@ -285,11 +344,21 @@ document
 element("camera-button").addEventListener("click", startCamera);
 element("camera-retry").addEventListener("click", startCamera);
 element("camera-close").addEventListener("click", stopCamera);
+element("camera-hide").addEventListener("click", () => {
+  cameraPanel.hidden = true;
+  element("camera-show").hidden = false;
+});
+element("camera-show").addEventListener("click", () => {
+  cameraPanel.hidden = false;
+  element("camera-show").hidden = true;
+});
 element("explore-button").addEventListener("click", () => {
   startExperience();
   showToast("拖动旋转，滚轮或双指缩放，点击光球查看照片");
 });
 element("photo-close").addEventListener("click", closePhoto);
+element("photo-previous").addEventListener("click", () => stepPhoto(-1));
+element("photo-next").addEventListener("click", () => stepPhoto(1));
 photoViewer.addEventListener("click", (event) => {
   if (event.target === photoViewer) closePhoto();
 });
@@ -316,6 +385,58 @@ element("help-close").addEventListener("click", () => {
 helpOverlay.addEventListener("click", (event) => {
   if (event.target === helpOverlay) helpOverlay.hidden = true;
 });
+
+element("fullscreen-button").addEventListener("click", async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch {
+    showToast("当前浏览器不支持全屏，仍可正常欣赏");
+  }
+});
+const settingsDrawer = element("settings-drawer");
+element("settings-button").addEventListener("click", () => {
+  settingsDrawer.hidden = !settingsDrawer.hidden;
+  element("settings-button").setAttribute(
+    "aria-expanded",
+    String(!settingsDrawer.hidden),
+  );
+});
+element<HTMLSelectElement>("theme-select").addEventListener(
+  "change",
+  (event) => {
+    const theme = (event.target as HTMLSelectElement).value as ThemeName;
+    scene.setTheme(theme);
+    app.dataset.theme = theme;
+  },
+);
+element<HTMLSelectElement>("quality-select").addEventListener(
+  "change",
+  (event) => {
+    scene.setPerformanceScale(
+      (event.target as HTMLSelectElement).value === "low" ? 0.72 : 1,
+    );
+  },
+);
+element("camera-size-control").addEventListener("input", (event) => {
+  cameraPanel.style.width = `${(event.target as HTMLInputElement).value}px`;
+});
+element("rotation-button").addEventListener("click", () => {
+  const paused = app.classList.toggle("rotation-paused");
+  scene.setAutoRotate(!paused);
+  element("rotation-button").innerHTML =
+    `<i data-lucide="${paused ? "play" : "pause"}"></i>${paused ? "继续自转" : "暂停自转"}`;
+  refreshIcons();
+});
+for (const [id, setter] of [
+  ["brightness-control", (value: number) => scene.setBrightness(value)],
+  ["glow-control", (value: number) => scene.setGlow(value)],
+  ["twinkle-control", (value: number) => scene.setTwinkle(value)],
+] as const) {
+  element<HTMLInputElement>(id).addEventListener("input", (event) => {
+    setter(Number((event.target as HTMLInputElement).value) / 100);
+  });
+}
 
 element("audio-button").addEventListener("click", async () => {
   try {
@@ -348,7 +469,7 @@ photoInput.addEventListener("change", async () => {
     (photos.some((photo) => !photo.isPlaceholder) ? photos.length : 0);
   const selected = valid.slice(0, Math.max(0, available));
   if (!selected.length) {
-    showToast("最多可以放入 12 张照片");
+    showToast("最多可以放入 21 张照片");
     return;
   }
   const additions: PhotoItem[] = selected.map((file, index) => {
@@ -366,6 +487,8 @@ photoInput.addEventListener("change", async () => {
   try {
     await scene.setPhotos(nextPhotos);
     photos = nextPhotos;
+    nextPhotoIndex = 0;
+    updatePhotoThumbnails();
     userPhotoUrls.push(...additions.map((photo) => photo.url));
     startExperience();
     showToast(`已把 ${additions.length} 张照片放进星光，仅保留在当前设备`);
@@ -388,6 +511,8 @@ document.querySelector(".brand")!.addEventListener("click", (event) => {
   setMode("tree");
 });
 document.addEventListener("keydown", (event) => {
+  if (!photoViewer.hidden && event.key === "ArrowLeft") stepPhoto(-1);
+  if (!photoViewer.hidden && event.key === "ArrowRight") stepPhoto(1);
   if (event.key !== "Escape") return;
   if (!photoViewer.hidden) closePhoto();
   else if (!letterOverlay.hidden) closeLetter();
@@ -421,6 +546,8 @@ window.addEventListener(
 );
 
 scene.setPhotos(photos).catch(() => showToast("示例照片暂时未能显示"));
+updatePhotoThumbnails();
+setMode("tree", false);
 
 let previousTime = performance.now();
 function frame(now: number) {
@@ -452,6 +579,22 @@ function frame(now: number) {
         if (spreadMode !== mode) setMode(spreadMode, false);
       }
       if (gesture) handleGesture(gesture, detection.pointer);
+      if (
+        gestureState.getDebug().stable === "open" &&
+        detection.pointer &&
+        !activePhotoId
+      )
+        scene.setCloudPointer(detection.pointer.x, detection.pointer.y);
+      if (photoOpenedByGesture && activePhotoId) {
+        const leftHandVisible = detection.readings.some(
+          (reading) => reading.handedness === "Left",
+        );
+        photoReleaseFrames =
+          leftHandVisible && currentGesture !== "pinch"
+            ? photoReleaseFrames + 1
+            : 0;
+        if (photoReleaseFrames >= 2) closePhoto();
+      }
     }
     scene.update(delta, now / 1000);
     audio.update();

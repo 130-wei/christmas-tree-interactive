@@ -28,6 +28,7 @@ const placeholderPhotos = [
   ["warm-gifts", "想送给你的礼物"],
   ["winter-cabin", "想去的地方"],
   ["city-night", "一起走过的夜"],
+  ["winter-forest", "下一场雪，也一起"],
 ] as const;
 
 export function createPlaceholderPhotos(): PhotoItem[] {
@@ -47,32 +48,32 @@ export async function createOrbTexture(photo: PhotoItem) {
     element.src = photo.url;
   });
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
+  canvas.width = canvas.height = 384;
   const context = canvas.getContext("2d")!;
-  const glow = context.createRadialGradient(128, 128, 76, 128, 128, 126);
+  const glow = context.createRadialGradient(192, 192, 114, 192, 192, 190);
   glow.addColorStop(0, "rgba(247,220,150,.22)");
   glow.addColorStop(0.72, "rgba(247,220,150,.12)");
   glow.addColorStop(1, "rgba(247,220,150,0)");
   context.fillStyle = glow;
-  context.fillRect(0, 0, 256, 256);
+  context.fillRect(0, 0, 384, 384);
   context.save();
   context.beginPath();
-  context.arc(128, 128, 94, 0, Math.PI * 2);
+  context.arc(192, 192, 147, 0, Math.PI * 2);
   context.clip();
-  const scale = Math.max(188 / image.width, 188 / image.height);
+  const scale = Math.max(294 / image.width, 294 / image.height);
   const width = image.width * scale;
   const height = image.height * scale;
-  context.drawImage(image, 128 - width / 2, 128 - height / 2, width, height);
+  context.drawImage(image, 192 - width / 2, 192 - height / 2, width, height);
   context.restore();
   context.strokeStyle = "#c8a96a";
   context.lineWidth = 4;
   context.beginPath();
-  context.arc(128, 128, 98, 0, Math.PI * 2);
+  context.arc(192, 192, 153, 0, Math.PI * 2);
   context.stroke();
   context.strokeStyle = "rgba(255,244,202,.48)";
   context.lineWidth = 1;
   context.beginPath();
-  context.arc(128, 128, 104, 0, Math.PI * 2);
+  context.arc(192, 192, 162, 0, Math.PI * 2);
   context.stroke();
   return canvasTexture(canvas);
 }

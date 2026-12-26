@@ -5,8 +5,8 @@ describe("gesture state machine", () => {
   it("requires consecutive frames and does not repeatedly fire a held gesture", () => {
     const machine = new GestureStateMachine();
     expect(machine.update("open", 100)).toBeNull();
-    expect(machine.update("open", 133)).toBe("open");
-    expect(machine.update("open", 166)).toBeNull();
+    expect(machine.update("open", 133)).toBeNull();
+    expect(machine.update("open", 166)).toBe("open");
     expect(machine.update("open", 199)).toBeNull();
   });
 
@@ -16,6 +16,8 @@ describe("gesture state machine", () => {
     machine.update("open", 133);
     expect(machine.update("unknown", 166)).toBeNull();
     expect(machine.update("open", 199)).toBeNull();
+    expect(machine.update("open", 232)).toBeNull();
+    expect(machine.update("open", 265)).toBe("open");
   });
 
   it("keeps the current mode independent from brief hand loss", () => {

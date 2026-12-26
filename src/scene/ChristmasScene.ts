@@ -5,12 +5,9 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { APP_CONFIG } from "../config";
-import type { PhotoItem, SceneMode } from "../types";
+import type { PhotoItem, SceneMode, ThemeName } from "../types";
 import { createRealisticTree, type RealisticTree } from "./realisticTree";
 import { createGlowTexture, createOrbTexture } from "./textures";
-
-const TREE_COLORS = ["#ffd993", "#fff0c2", "#b7c9ad", "#e5b96e"];
-const GALAXY_COLORS = ["#ffd58e", "#fff0c5", "#d9b36a", "#b7ccca"];
 
 function randomGenerator(seed = 20261225) {
   let value = seed;
@@ -64,6 +61,11 @@ export class ChristmasScene {
   private dispersion = 0;
   private dispersionTarget = 0;
   private environmentTexture: THREE.Texture;
+  private theme: ThemeName = "classic";
+  private brightness = 1;
+  private twinkle = 1;
+  private cloudOffset = new THREE.Vector2();
+  private cloudOffsetTarget = new THREE.Vector2();
   private basePixelRatio = Math.min(
     window.devicePixelRatio || 1,
     APP_CONFIG.scene.maxPixelRatio,
@@ -95,8 +97,8 @@ export class ChristmasScene {
     this.renderer.setPixelRatio(this.basePixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.92;
-    this.renderer.shadowMap.enabled = !mobile;
+    this.renderer.toneMappingExposure = 0.82;
+    this.renderer.shadowMap.enabled = false;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute("aria-hidden", "true");
     container.appendChild(this.renderer.domElement);
@@ -109,7 +111,7 @@ export class ChristmasScene {
       0.04,
     ).texture;
     this.scene.environment = this.environmentTexture;
-    this.scene.environmentIntensity = 0.36;
+    this.scene.environmentIntensity = 0.24;
     pmrem.dispose();
 
     this.camera.position.set(0, 0.15, 18.6);
@@ -117,11 +119,11 @@ export class ChristmasScene {
     this.root.add(this.photoGroup);
     this.realisticTree = createRealisticTree(mobile);
     this.root.add(this.realisticTree.group);
-    this.addCinematicLights(mobile);
+    this.addCinematicLights();
 
     const sizes = new Float32Array(this.particleCount);
     for (let index = 0; index < this.particleCount; index++)
-      sizes[index] = 0.75 + this.seeds[index * 8 + 7] * 2.3;
+      sizes[index] = 0.55 + this.seeds[index * 8 + 7] * 1.55;
     this.particleGeometry.setAttribute(
       "position",
       new THREE.BufferAttribute(this.positions, 3).setUsage(
@@ -146,7 +148,8 @@ export class ChristmasScene {
       uniforms: {
         uTime: { value: 0 },
         uPixelRatio: { value: this.basePixelRatio },
-        uOpacity: { value: 0.15 },
+        uOpacity: { value: 1 },
+        uTwinkle: { value: 1 },
       },
       vertexShader: `
         attribute float aSize;
@@ -157,8 +160,8 @@ export class ChristmasScene {
         void main() {
           vColor = color;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          vTwinkle = 0.88 + 0.12 * sin(uTime * 1.1 + position.x * 3.0 + position.y);
-          gl_PointSize = min(12.0, aSize * uPixelRatio * (38.0 / -mvPosition.z));
+          vTwinkle = 0.7 + 0.3 * sin(uTime * (1.2 + aSize * 0.3) + position.x * 3.0 + position.y);
+          gl_PointSize = min(11.0, aSize * uPixelRatio * (40.0 / -mvPosition.z));
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
@@ -166,12 +169,17 @@ export class ChristmasScene {
         varying vec3 vColor;
         varying float vTwinkle;
         uniform float uOpacity;
+        uniform float uTwinkle;
         void main() {
-          float d = length(gl_PointCoord - vec2(0.5));
+          vec2 p = gl_PointCoord - vec2(0.5);
+          float d = length(p);
           if (d > 0.5) discard;
           float halo = smoothstep(0.5, 0.03, d);
-          float core = smoothstep(0.12, 0.0, d);
-          gl_FragColor = vec4(vColor + core * 0.28, (halo * 0.58 + core * 0.42) * vTwinkle * uOpacity);
+          float core = smoothstep(0.1, 0.0, d);
+          float rays = pow(max(0.0, 1.0 - abs(p.x) * 12.0), 5.0) + pow(max(0.0, 1.0 - abs(p.y) * 12.0), 5.0);
+          rays *= smoothstep(0.5, 0.04, d) * 0.22;
+          float twinkle = mix(1.0, vTwinkle, uTwinkle);
+          gl_FragColor = vec4(vColor + core * 0.35, (halo * 0.52 + core * 0.55 + rays) * twinkle * uOpacity);
         }
       `,
     });
@@ -191,20 +199,20 @@ export class ChristmasScene {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(1, 1),
-      0.72,
-      0.6,
-      0.72,
+      0.46,
+      0.48,
+      1.05,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
     this.resize();
   }
 
-  private addCinematicLights(mobile: boolean) {
+  private addCinematicLights() {
     this.scene.add(new THREE.HemisphereLight(0xb9cad1, 0x07110c, 0.72));
-    const key = new THREE.DirectionalLight(0xffdfb0, 3.15);
+    const key = new THREE.DirectionalLight(0xffdfb0, 1.45);
     key.position.set(-5, 8, 7);
-    key.castShadow = !mobile;
+    key.castShadow = false;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.camera.left = -7;
     key.shadow.camera.right = 7;
@@ -212,10 +220,10 @@ export class ChristmasScene {
     key.shadow.camera.bottom = -7;
     key.shadow.bias = -0.0008;
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x9ab7c2, 2.1);
+    const rim = new THREE.DirectionalLight(0x9ab7c2, 1.1);
     rim.position.set(6, 4, -5);
     this.scene.add(rim);
-    const fill = new THREE.PointLight(0xffc878, 16, 18, 2);
+    const fill = new THREE.PointLight(0xffc878, 5, 18, 2);
     fill.position.set(1.5, 0.5, 5);
     this.scene.add(fill);
   }
@@ -273,8 +281,13 @@ export class ChristmasScene {
   }
 
   private computeParticleTargets() {
-    const treePalette = TREE_COLORS.map((color) => new THREE.Color(color));
-    const galaxyPalette = GALAXY_COLORS.map((color) => new THREE.Color(color));
+    const palette = APP_CONFIG.themes[this.theme];
+    const treePalette = palette.treeColors.map(
+      (color) => new THREE.Color(color),
+    );
+    const galaxyPalette = palette.galaxyColors.map(
+      (color) => new THREE.Color(color),
+    );
     for (let index = 0; index < this.particleCount; index++) {
       const offset = index * 8;
       const a = this.seeds[offset];
@@ -282,10 +295,14 @@ export class ChristmasScene {
       const c = this.seeds[offset + 2];
       const d = this.seeds[offset + 3];
       const t = a;
-      const angle = b * Math.PI * 2 + t * 2;
-      const radius = (0.08 + (1 - t) * 3.42) * Math.sqrt(c);
+      const angle = b * Math.PI * 2 + t * 9;
+      const surface = index % 5 !== 0;
+      const radius =
+        (0.04 + (1 - t) * 3.42) *
+        (surface ? 0.84 + c * 0.18 : Math.sqrt(c) * 0.78);
       this.treeTargets[index * 3] = Math.cos(angle) * radius;
-      this.treeTargets[index * 3 + 1] = -4.35 + t * 8.75;
+      this.treeTargets[index * 3 + 1] =
+        -4.28 + t * 8.55 + (this.seeds[offset + 5] - 0.5) * 0.11;
       this.treeTargets[index * 3 + 2] = Math.sin(angle) * radius;
 
       const galaxyAngle = a * Math.PI * 2;
@@ -296,7 +313,14 @@ export class ChristmasScene {
       this.galaxyTargets[index * 3 + 2] =
         Math.sin(galaxyAngle) * galaxyRadius * 0.68 + (d - 0.5) * 2.8;
 
-      const treeColor = treePalette[Math.floor(d * treePalette.length)];
+      const ribbon = index % 9 === 0;
+      const treeColor = ribbon
+        ? treePalette[1]
+        : d < 0.62
+          ? treePalette[3 + Math.floor(this.seeds[offset + 6] * 2)]
+          : d > 0.94
+            ? treePalette[6]
+            : treePalette[Math.floor(d * 3)];
       const galaxyColor =
         galaxyPalette[
           Math.floor(this.seeds[offset + 4] * galaxyPalette.length)
@@ -335,6 +359,36 @@ export class ChristmasScene {
   setMode(mode: SceneMode) {
     this.mode = mode;
     this.dispersionTarget = mode === "tree" ? 0 : mode === "scatter" ? 0.5 : 1;
+    if (mode === "tree") this.cloudOffsetTarget.set(0, 0);
+  }
+
+  setCloudPointer(x: number | null, y: number | null) {
+    if (x === null || y === null) return;
+    this.cloudOffsetTarget.set(x * 3.2, y * 2.2);
+  }
+
+  setTheme(theme: ThemeName) {
+    this.theme = theme;
+    this.scene.background = new THREE.Color(
+      APP_CONFIG.themes[theme].background,
+    );
+    this.scene.fog = new THREE.FogExp2(
+      APP_CONFIG.themes[theme].background,
+      0.022,
+    );
+    this.computeParticleTargets();
+  }
+
+  setBrightness(value: number) {
+    this.brightness = THREE.MathUtils.clamp(value, 0.5, 1.7);
+  }
+
+  setGlow(value: number) {
+    this.bloomPass.strength = THREE.MathUtils.clamp(value, 0, 1.5) * 0.46;
+  }
+
+  setTwinkle(value: number) {
+    this.twinkle = THREE.MathUtils.clamp(value, 0, 1.3);
   }
 
   setDispersion(value: number) {
@@ -456,8 +510,8 @@ export class ChristmasScene {
     this.composer?.setSize(width, height);
     this.rootX = this.immersive ? 0 : width > 900 ? 2.7 : width > 640 ? 1.5 : 0;
     this.root.position.y =
-      width <= 640 ? (this.immersive ? -0.85 : -1.35) : -0.05;
-    const scale = width <= 640 ? (this.immersive ? 0.78 : 0.66) : 1;
+      width <= 640 ? (this.immersive ? -0.85 : -1.65) : -0.05;
+    const scale = width <= 640 ? (this.immersive ? 0.78 : 0.56) : 1;
     this.root.scale.setScalar(scale);
   }
 
@@ -476,6 +530,7 @@ export class ChristmasScene {
     this.dispersion +=
       (this.dispersionTarget - this.dispersion) * dispersionBlend;
     const dispersion = smoothstep(0, 1, this.dispersion);
+    this.cloudOffset.lerp(this.cloudOffsetTarget, dispersionBlend);
 
     for (let index = 0; index < this.positions.length; index++) {
       this.targets[index] = THREE.MathUtils.lerp(
@@ -483,6 +538,10 @@ export class ChristmasScene {
         this.galaxyTargets[index],
         dispersion,
       );
+      if (index % 3 === 0)
+        this.targets[index] += this.cloudOffset.x * dispersion;
+      else if (index % 3 === 1)
+        this.targets[index] += this.cloudOffset.y * dispersion;
       this.targetColors[index] = THREE.MathUtils.lerp(
         this.treeColors[index],
         this.galaxyColors[index],
@@ -496,12 +555,15 @@ export class ChristmasScene {
     this.particleGeometry.attributes.position.needsUpdate = true;
     this.particleGeometry.attributes.color.needsUpdate = true;
     this.particleMaterial.uniforms.uTime.value = elapsed;
-    this.particleMaterial.uniforms.uOpacity.value =
-      0.13 + smoothstep(0.02, 0.75, dispersion) * 0.87;
+    this.particleMaterial.uniforms.uOpacity.value = this.brightness;
+    this.particleMaterial.uniforms.uTwinkle.value = this.twinkle;
     this.realisticTree.setOpacity(1 - smoothstep(0.08, 0.66, dispersion));
     this.realisticTree.update(elapsed);
 
-    this.root.position.x += (this.rootX - this.root.position.x) * blend;
+    this.root.position.x +=
+      (this.rootX + this.cloudOffset.x * dispersion - this.root.position.x) *
+      blend;
+    this.root.position.z = -this.cloudOffset.y * dispersion * 0.25;
     if (this.autoRotate && performance.now() > this.resumeRotateAt)
       this.root.rotation.y +=
         delta * APP_CONFIG.scene.autoRotateSpeed * (1 - dispersion * 0.6);
@@ -511,9 +573,12 @@ export class ChristmasScene {
       const galaxyTarget = this.photoGalaxyTargets[index];
       if (!treeTarget || !galaxyTarget) return;
       const target = treeTarget.clone().lerp(galaxyTarget, dispersion);
-      target.y += Math.sin(elapsed * 0.55 + index * 1.7) * 0.09 * dispersion;
+      target.x += this.cloudOffset.x * dispersion;
+      target.y +=
+        Math.sin(elapsed * 0.55 + index * 1.7) * 0.09 * dispersion +
+        this.cloudOffset.y * dispersion;
       sprite.position.lerp(target, blend);
-      const base = THREE.MathUtils.lerp(0.52, 1.02, dispersion);
+      const base = THREE.MathUtils.lerp(0.78, 1.18, dispersion);
       sprite.scale.setScalar(base * (1 + Math.sin(elapsed + index) * 0.025));
       sprite.material.opacity +=
         (THREE.MathUtils.lerp(0.72, 1, dispersion) - sprite.material.opacity) *

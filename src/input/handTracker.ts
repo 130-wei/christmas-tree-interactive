@@ -210,14 +210,23 @@ export class HandTracker {
       return this.lastDetection;
     this.lastVideoTime = this.video.currentTime;
     const result = this.landmarker.detectForVideo(this.video, now);
-    const readings = result.landmarks.map((landmarks) =>
-      classifyHand(landmarks as Landmark[]),
-    );
+    const readings = result.landmarks.map((landmarks, index) => {
+      const detectedHand =
+        result.handedness?.[index]?.[0]?.categoryName ?? "Right";
+      return {
+        ...classifyHand(landmarks as Landmark[]),
+        // MediaPipe expects mirrored selfie input; getUserMedia provides raw frames.
+        handedness:
+          detectedHand === "Left" ? ("Right" as const) : ("Left" as const),
+      };
+    });
     this.drawLandmarks(result.landmarks as Landmark[][]);
     const pointerHand =
-      readings.find((reading) => reading.gesture === "pinch") ??
-      readings.find((reading) => reading.gesture === "open");
-    const pointerLandmark = pointerHand?.landmarks[8];
+      readings.find(
+        (reading) =>
+          reading.gesture === "open" && reading.handedness !== "Left",
+      ) ?? readings.find((reading) => reading.gesture === "pinch");
+    const pointerLandmark = pointerHand?.landmarks[9];
     this.lastDetection = {
       input: combineHands(readings),
       readings,

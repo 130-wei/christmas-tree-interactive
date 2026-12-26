@@ -75,24 +75,55 @@ test("keeps existing photos when a newly selected image is damaged", async ({
   await expect(page.locator("#photo-image")).toHaveAttribute("src", /^blob:/);
 });
 
-test("renders the realistic tree and only the requested scene controls", async ({
+test("renders the particle tree and only the requested scene controls", async ({
   page,
 }, testInfo) => {
+  await page.goto("/");
+  await page.waitForFunction(() => Boolean(window.__christmas));
   await expect(page.locator("#scene canvas")).toBeVisible();
   await expect(page.locator("h1")).toContainText("把回忆");
-  expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(6);
+  expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(7);
   await expect(page.locator('[data-mode="wreath"]')).toHaveCount(0);
+  await expect(page.locator('[data-mode="heart"]')).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await testInfo.attach("desktop-tree", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   await page.locator('[data-mode="galaxy"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe(
     "galaxy",
   );
   await page.locator('[data-mode="tree"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
-  await page.waitForTimeout(700);
-  await testInfo.attach("desktop-tree", {
-    body: await page.screenshot(),
-    contentType: "image/png",
-  });
+});
+
+test("photo viewer follows thumbnail order and supports previous and next", async ({
+  page,
+}) => {
+  await page.locator(".photo-thumbnail").first().click();
+  await expect(page.locator("#photo-viewer")).toBeVisible();
+  await expect(page.locator("#photo-index")).toHaveText("1 / 7");
+  await page.locator("#photo-next").click();
+  await expect(page.locator("#photo-index")).toHaveText("2 / 7");
+  await page.locator("#photo-previous").click();
+  await expect(page.locator("#photo-index")).toHaveText("1 / 7");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#photo-viewer")).toBeHidden();
+});
+
+test("theme, light and quality controls change settings without changing mode", async ({
+  page,
+}) => {
+  await page.locator("#settings-button").click();
+  await expect(page.locator("#settings-drawer")).toBeVisible();
+  await page.locator("#theme-select").selectOption("ice");
+  await expect(page.locator("#app")).toHaveAttribute("data-theme", "ice");
+  await page.locator("#brightness-control").fill("120");
+  await page.locator("#quality-select").selectOption("low");
+  expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
+  await page.locator("#rotation-button").click();
+  await expect(page.locator("#rotation-button")).toContainText("继续自转");
 });
 
 test("double-hand dispersion continuously blends tree and galaxy", async ({
@@ -182,8 +213,13 @@ test("mobile layout keeps controls usable and local model assets available", asy
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
+  await page.goto("/");
   await page.waitForFunction(() => Boolean(window.__christmas));
+  await page.waitForTimeout(700);
+  await testInfo.attach("mobile-tree", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   await page.locator("#explore-button").click();
   await page.locator('[data-mode="galaxy"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe(

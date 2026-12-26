@@ -58,6 +58,16 @@ export function classifyHand(landmarks: Landmark[]): HandReading {
   } else if (index && middle && !ring && !pinky) {
     gesture = "v";
     confidence = 0.92;
+  } else if (
+    index &&
+    !middle &&
+    !ring &&
+    !pinky &&
+    compact >= 2 &&
+    pinchGap > APP_CONFIG.gestures.pinchRatio
+  ) {
+    gesture = "one";
+    confidence = 0.9;
   } else if (extendedCount === 4 && pinchGap > 0.65) {
     gesture = "open";
     confidence = Math.min(0.98, 0.82 + pinchGap * 0.08);
@@ -76,14 +86,36 @@ export function classifyHand(landmarks: Landmark[]): HandReading {
 export function combineHands(readings: HandReading[]): GestureInput {
   const gestures = readings.map((reading) => reading.gesture);
   if (gestures.length === 0) return "none";
-  if (gestures.includes("pinch")) return "pinch";
   if (
     gestures.length >= 2 &&
     gestures.slice(0, 2).every((gesture) => gesture === "open")
   )
     return "doubleOpen";
-  if (gestures.includes("v")) return "v";
-  if (gestures.includes("open")) return "open";
+  if (
+    readings.some(
+      (reading) =>
+        reading.gesture === "pinch" && reading.handedness !== "Right",
+    )
+  )
+    return "pinch";
+  if (
+    readings.some(
+      (reading) => reading.gesture === "v" && reading.handedness !== "Left",
+    )
+  )
+    return "v";
+  if (
+    readings.some(
+      (reading) => reading.gesture === "one" && reading.handedness !== "Left",
+    )
+  )
+    return "one";
+  if (
+    readings.some(
+      (reading) => reading.gesture === "open" && reading.handedness !== "Left",
+    )
+  )
+    return "open";
   if (gestures.every((gesture) => gesture === "fist")) return "fist";
   return "unknown";
 }

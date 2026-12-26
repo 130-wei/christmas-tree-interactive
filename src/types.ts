@@ -1,7 +1,9 @@
 export type SceneMode = "tree" | "scatter" | "galaxy";
-export type HandGesture = "open" | "fist" | "pinch" | "v" | "unknown";
+export type HandGesture = "open" | "fist" | "pinch" | "v" | "one" | "unknown";
 export type GestureInput =
-  "none" | "open" | "doubleOpen" | "pinch" | "v" | "fist" | "unknown";
+  "none" | "open" | "doubleOpen" | "pinch" | "v" | "one" | "fist" | "unknown";
+export type Handedness = "Left" | "Right";
+export type ThemeName = "classic" | "ice" | "rose" | "champagne";
 
 export interface Landmark {
   x: number;
@@ -13,6 +15,7 @@ export interface HandReading {
   gesture: HandGesture;
   confidence: number;
   landmarks: Landmark[];
+  handedness?: Handedness;
 }
 
 export interface PhotoItem {
