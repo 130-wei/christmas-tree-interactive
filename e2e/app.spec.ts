@@ -117,6 +117,7 @@ test("renders the particle tree and only the requested scene controls", async ({
 test("gun fireworks create a cinematic volley and clean up every shell", async ({
   page,
 }, testInfo) => {
+  await page.waitForFunction(() => performance.now() > 5000);
   await page.evaluate(() => window.__christmas.triggerFireworks());
   const initial = await page.evaluate(() =>
     window.__christmas.getFireworkState(),

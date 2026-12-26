@@ -1,6 +1,9 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
-import { createFireworkGeometry } from "../src/scene/FireworksEffect";
+import { describe, expect, it, vi } from "vitest";
+import {
+  createFireworkGeometry,
+  FireworksEffect,
+} from "../src/scene/FireworksEffect";
 
 const palette = ["#fff3cf", "#ffc875", "#fff9e9"].map(
   (color) => new THREE.Color(color),
@@ -31,5 +34,31 @@ describe("firework particle geometry", () => {
     );
     desktop.dispose();
     mobile.dispose();
+  });
+
+  it("starts every shell at its trigger time instead of the page age", () => {
+    const scene = new THREE.Scene();
+    const fireworks = new FireworksEffect(scene, true, 1);
+    const now = vi.spyOn(performance, "now").mockReturnValue(120_000);
+    try {
+      fireworks.trigger(0);
+      fireworks.update(120.5);
+      const shells = scene.children.filter(
+        (
+          child,
+        ): child is THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial> =>
+          child instanceof THREE.Points,
+      );
+      expect(shells).toHaveLength(3);
+      expect(shells[0].material.uniforms.uTime.value).toBe(120.5);
+      expect(shells[0].material.uniforms.uStart.value).toBe(120);
+      expect(shells[0].material.vertexShader).toContain(
+        "uTime - uStart - aClock.x",
+      );
+    } finally {
+      fireworks.dispose();
+      now.mockRestore();
+    }
+    expect(scene.children).toHaveLength(0);
   });
 });

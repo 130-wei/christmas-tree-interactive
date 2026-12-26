@@ -181,6 +181,7 @@ function createShellMaterial(pixelRatio: number, startedAt: number) {
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: startedAt },
+      uStart: { value: startedAt },
       uPixelRatio: { value: pixelRatio },
     },
     vertexShader: `
@@ -188,12 +189,13 @@ function createShellMaterial(pixelRatio: number, startedAt: number) {
       attribute vec4 aClock;
       attribute vec4 aStyle;
       uniform float uTime;
+      uniform float uStart;
       uniform float uPixelRatio;
       varying vec3 vColor;
       varying float vAlpha;
       varying float vKind;
       void main() {
-        float age = uTime - aClock.x;
+        float age = uTime - uStart - aClock.x;
         float life = aClock.y;
         vColor = color;
         vKind = aStyle.z;
