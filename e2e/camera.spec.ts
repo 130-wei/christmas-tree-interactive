@@ -50,6 +50,18 @@ test("camera and hand model initialize without hanging", async ({
   expect(video.readyState).toBeGreaterThanOrEqual(2);
   expect(video.width).toBeGreaterThan(0);
   expect(video.tracks).toEqual(["live"]);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.__christmas.getPerformanceState().detectionCount,
+      ),
+    )
+    .toBeGreaterThan(0);
+  const tracking = await page.evaluate(() =>
+    window.__christmas.getPerformanceState(),
+  );
+  expect(tracking.backend).toBe("worker");
+  expect(tracking.inferenceMs).toBeGreaterThan(0);
   expect(consoleErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
 

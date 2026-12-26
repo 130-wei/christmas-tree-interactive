@@ -19,6 +19,13 @@ declare global {
       };
       getBuildId: () => string;
       getCommit: () => string;
+      getPerformanceState: () => {
+        fps: number;
+        backend: "off" | "worker";
+        inferenceMs: number;
+        detectionCount: number;
+        capturePending: boolean;
+      };
     };
   }
 }

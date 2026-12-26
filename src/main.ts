@@ -35,7 +35,11 @@ import { ChristmasScene } from "./scene/ChristmasScene";
 import { createPlaceholderPhotos } from "./scene/textures";
 import { AudioManager } from "./audio/AudioManager";
 import type { GestureInput, PhotoItem, SceneMode, ThemeName } from "./types";
-import type { HandTracker, HandTrackerStage } from "./input/handTracker";
+import type {
+  HandDetection,
+  HandTracker,
+  HandTrackerStage,
+} from "./input/handTracker";
 
 const iconSet = {
   Sparkles,
@@ -100,6 +104,7 @@ let cameraRequestId = 0;
 let activePhotoId: string | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let lastDetectionAt = 0;
+let lastHandledDetection: HandDetection | null = null;
 let lastDebugAt = 0;
 let lowFpsSince = 0;
 let degraded = false;
@@ -244,6 +249,7 @@ async function startCamera() {
     nextTracker = new Tracker(
       element<HTMLVideoElement>("camera-video"),
       element<HTMLCanvasElement>("landmark-canvas"),
+      handleCameraRuntimeError,
     );
     tracker = nextTracker;
     const stageMessages: Record<HandTrackerStage, string> = {
@@ -300,6 +306,22 @@ function cameraErrorMessage(error: unknown) {
   return "手势模型暂时未能启动。请重试，或关闭面板使用触屏。";
 }
 
+function handleCameraRuntimeError(error: Error) {
+  console.error("Camera tracking stopped", error);
+  cameraActive = false;
+  cameraStarting = false;
+  currentGesture = "none";
+  lastHandledDetection = null;
+  gestureState.reset();
+  tracker?.stop();
+  tracker = null;
+  cameraConnectionLabel.textContent = "手势已暂停";
+  gestureBadge.textContent = "可重试或触屏";
+  cameraStatus.textContent =
+    "手势识别暂时中断。请点击重新连接，或关闭面板使用触屏。";
+  cameraRetry.hidden = false;
+}
+
 function stopCamera() {
   cameraRequestId += 1;
   cameraStarting = false;
@@ -311,6 +333,7 @@ function stopCamera() {
   cameraRetry.hidden = true;
   cameraConnectionLabel.textContent = "手势准备中";
   currentGesture = "none";
+  lastHandledDetection = null;
   gestureState.reset();
   if (photoOpenedByGesture) closePhoto();
 }
@@ -543,7 +566,8 @@ setMode("tree", false);
 
 let previousTime = performance.now();
 function frame(now: number) {
-  const delta = Math.min((now - previousTime) / 1000, 0.05);
+  const rawDelta = Math.max((now - previousTime) / 1000, 0.001);
+  const delta = Math.min(rawDelta, 0.05);
   previousTime = now;
   if (!document.hidden) {
     if (
@@ -553,48 +577,51 @@ function frame(now: number) {
     ) {
       lastDetectionAt = now;
       const detection = tracker.detect(now);
-      currentGesture = detection.input;
-      gestureBadge.textContent = MODE_GESTURE_LABELS[currentGesture];
-      const gesture = gestureState.update(currentGesture, now);
-      if (
-        detection.spread !== null &&
-        gestureState.getDebug().stable === "doubleOpen" &&
-        !activePhotoId
-      ) {
-        scene.setDispersion(detection.spread);
-        scene.setCloudScale(1);
-        const spreadMode: SceneMode =
-          detection.spread < 0.14
-            ? "tree"
-            : detection.spread > 0.78
-              ? "galaxy"
-              : "scatter";
-        if (spreadMode !== mode) setMode(spreadMode, false);
-      }
-      if (gesture) handleGesture(gesture);
-      if (
-        ["open", "fivePinch"].includes(gestureState.getDebug().stable) &&
-        detection.pointer &&
-        detection.openness !== null &&
-        !activePhotoId
-      ) {
-        scene.setCloudPointer(detection.pointer.x, detection.pointer.y);
-        scene.setCloudScale(0.55 + detection.openness * 1.05);
-      }
-      if (photoOpenedByGesture && activePhotoId) {
-        const leftHandVisible = detection.readings.some(
-          (reading) => reading.handedness === "Left",
-        );
-        photoReleaseFrames =
-          leftHandVisible && currentGesture !== "pinch"
-            ? photoReleaseFrames + 1
-            : 0;
-        if (photoReleaseFrames >= 2) closePhoto();
+      if (detection !== lastHandledDetection) {
+        lastHandledDetection = detection;
+        currentGesture = detection.input;
+        gestureBadge.textContent = MODE_GESTURE_LABELS[currentGesture];
+        const gesture = gestureState.update(currentGesture, now);
+        if (
+          detection.spread !== null &&
+          gestureState.getDebug().stable === "doubleOpen" &&
+          !activePhotoId
+        ) {
+          scene.setDispersion(detection.spread);
+          scene.setCloudScale(1);
+          const spreadMode: SceneMode =
+            detection.spread < 0.14
+              ? "tree"
+              : detection.spread > 0.78
+                ? "galaxy"
+                : "scatter";
+          if (spreadMode !== mode) setMode(spreadMode, false);
+        }
+        if (gesture) handleGesture(gesture);
+        if (
+          ["open", "fivePinch"].includes(gestureState.getDebug().stable) &&
+          detection.pointer &&
+          detection.openness !== null &&
+          !activePhotoId
+        ) {
+          scene.setCloudPointer(detection.pointer.x, detection.pointer.y);
+          scene.setCloudScale(0.55 + detection.openness * 1.05);
+        }
+        if (photoOpenedByGesture && activePhotoId) {
+          const leftHandVisible = detection.readings.some(
+            (reading) => reading.handedness === "Left",
+          );
+          photoReleaseFrames =
+            leftHandVisible && currentGesture !== "pinch"
+              ? photoReleaseFrames + 1
+              : 0;
+          if (photoReleaseFrames >= 2) closePhoto();
+        }
       }
     }
     scene.update(delta, now / 1000);
     audio.update();
-    if (delta > 0) fps = fps * 0.95 + (1 / delta) * 0.05;
+    fps = fps * 0.95 + (1 / rawDelta) * 0.05;
     if (fps < 38 && !degraded) {
       if (!lowFpsSince) lowFpsSince = now;
       if (now - lowFpsSince > 4000) {
@@ -606,9 +633,11 @@ function frame(now: number) {
     if (debugEnabled && now - lastDebugAt > 250) {
       lastDebugAt = now;
       const debug = gestureState.getDebug();
+      const tracking = tracker?.getPerformanceStats();
       debugPanel.textContent = [
         `BUILD ${APP_CONFIG.buildId}`,
         `MODE ${mode}  FPS ${fps.toFixed(1)}  QUALITY ${degraded ? "ADAPTIVE" : "HIGH"}`,
+        `TRACK ${tracking ? `${tracking.backend.toUpperCase()} ${tracking.inferenceMs.toFixed(1)}ms #${tracking.detectionCount}` : "OFF"}`,
         `GESTURE ${currentGesture}  STABLE ${debug.stable}  FRAMES ${debug.frames}`,
         `CAMERA ${cameraActive ? "ON" : "OFF"}  PHOTO ${activePhotoId ?? "none"}`,
         `PARTICLES ${APP_CONFIG.scene.particleCount}  PHOTOS ${photos.length}`,
@@ -639,5 +668,14 @@ Object.assign(window, {
     getBuildId: () => APP_CONFIG.buildId,
     getCommit: () => APP_CONFIG.commit,
     getFps: () => fps,
+    getPerformanceState: () => ({
+      fps,
+      ...(tracker?.getPerformanceStats() ?? {
+        backend: "off",
+        inferenceMs: 0,
+        detectionCount: 0,
+        capturePending: false,
+      }),
+    }),
   },
 });

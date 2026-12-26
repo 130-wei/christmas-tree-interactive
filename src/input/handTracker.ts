@@ -1,4 +1,3 @@
-import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { APP_CONFIG } from "../config";
 import {
   combineHands,
@@ -7,6 +6,7 @@ import {
 } from "../gestures/classifier";
 import { classifyHand } from "../gestures/classifier";
 import type { GestureInput, HandReading, Landmark } from "../types";
+import { withTimeout } from "./withTimeout";
 
 const CONNECTIONS = [
   [0, 1],
@@ -44,43 +44,38 @@ export type HandTrackerStage =
   "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
 
 const START_TIMEOUT_MS = 120000;
+const assetUrl = (path: string) => {
+  const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
+  url.searchParams.set("v", APP_CONFIG.commit);
+  return url.href;
+};
 
-function withTimeout<T>(
-  promise: Promise<T>,
-  timeoutMs: number,
-  message: string,
-  onLateValue?: (value: T) => void,
-) {
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const timer = setTimeout(() => {
-      settled = true;
-      reject(new Error(message));
-      void promise.then(onLateValue).catch(() => undefined);
-    }, timeoutMs);
-    promise.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
-}
+type WorkerMessage =
+  | { type: "stage"; stage: "gpu" | "cpu" }
+  | { type: "ready" }
+  | { type: "initError"; message: string }
+  | {
+      type: "result";
+      id: number;
+      inferenceMs: number;
+      landmarks: Landmark[][];
+      handedness: string[];
+    }
+  | { type: "runtimeError"; id: number; message: string };
 
 export class HandTracker {
-  private landmarker: HandLandmarker | null = null;
+  private worker: Worker | null = null;
   private stream: MediaStream | null = null;
   private lastVideoTime = -1;
   private active = false;
   private startVersion = 0;
+  private requestId = 0;
+  private capturePending = false;
+  private inferencePending = false;
+  private lastTimestamp = 0;
+  private inferenceMs = 0;
+  private detectionCount = 0;
+  private cancelInit: (() => void) | null = null;
   private lastDetection: HandDetection = {
     input: "none",
     readings: [],
@@ -92,6 +87,7 @@ export class HandTracker {
   constructor(
     private video: HTMLVideoElement,
     private canvas: HTMLCanvasElement,
+    private onRuntimeError: (error: Error) => void = () => {},
   ) {}
 
   async start(onStage: (stage: HandTrackerStage) => void = () => {}) {
@@ -102,7 +98,6 @@ export class HandTracker {
       if (version !== this.startVersion)
         throw new DOMException("Camera start cancelled", "AbortError");
     };
-    let landmarker: HandLandmarker | null = null;
     let stream: MediaStream | null = null;
     try {
       onStage("permission");
@@ -153,78 +148,151 @@ export class HandTracker {
         Math.min(90000, timeLeft()),
         "手势模型与组件下载超时",
       );
-      const fileset = await FilesetResolver.forVisionTasks(
-        APP_CONFIG.gestures.wasmBasePath,
+      assertCurrent();
+      const worker = new Worker(assetUrl(APP_CONFIG.gestures.workerPath), {
+        type: "classic",
+        name: "christmas-hand-tracking",
+      });
+      this.worker = worker;
+      worker.addEventListener("message", this.handleWorkerMessage);
+      worker.addEventListener("error", this.handleWorkerError);
+      await this.initializeWorker(
+        worker,
+        modelAssetBuffer,
+        onStage,
+        Math.min(45000, timeLeft()),
       );
       assertCurrent();
-      const options = {
-        baseOptions: {
-          modelAssetBuffer,
-          delegate: "GPU" as const,
-        },
-        runningMode: "VIDEO" as const,
-        numHands: 2,
-        minHandDetectionConfidence: 0.55,
-        minHandPresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
-      };
-      try {
-        onStage("gpu");
-        landmarker = await withTimeout(
-          HandLandmarker.createFromOptions(fileset, options),
-          Math.min(12000, timeLeft()),
-          "GPU 手势模型初始化超时",
-          (lateLandmarker) => lateLandmarker.close(),
-        );
-      } catch (gpuError) {
-        assertCurrent();
-        try {
-          onStage("cpu");
-          landmarker = await withTimeout(
-            HandLandmarker.createFromOptions(fileset, {
-              ...options,
-              baseOptions: { ...options.baseOptions, delegate: "CPU" as const },
-            }),
-            Math.min(15000, timeLeft()),
-            "兼容模式手势模型初始化超时",
-            (lateLandmarker) => lateLandmarker.close(),
-          );
-        } catch (cpuError) {
-          throw new AggregateError(
-            [gpuError, cpuError],
-            "Unable to initialize hand tracking with GPU or CPU",
-          );
-        }
-      }
-      assertCurrent();
-      this.landmarker = landmarker;
       this.active = true;
       onStage("ready");
     } catch (error) {
       if (this.stream !== stream)
         stream?.getTracks().forEach((track) => track.stop());
-      if (this.landmarker !== landmarker) landmarker?.close();
       this.stop();
       throw error;
     }
   }
 
-  detect(now: number): HandDetection {
-    if (!this.active || !this.landmarker || this.video.readyState < 2)
-      return {
-        input: "none",
-        readings: [],
-        pointer: null,
-        spread: null,
-        openness: null,
+  private initializeWorker(
+    worker: Worker,
+    modelAssetBuffer: Uint8Array,
+    onStage: (stage: HandTrackerStage) => void,
+    timeoutMs: number,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
+        this.cancelInit = null;
       };
-    if (this.video.currentTime === this.lastVideoTime)
+      const onMessage = (event: MessageEvent<WorkerMessage>) => {
+        const message = event.data;
+        if (message.type === "stage") onStage(message.stage);
+        if (message.type === "ready") {
+          cleanup();
+          resolve();
+        } else if (message.type === "initError") {
+          cleanup();
+          reject(new Error(message.message));
+        }
+      };
+      const onError = (event: ErrorEvent) => {
+        cleanup();
+        reject(new Error(event.message || "手势工作线程初始化失败"));
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("手势工作线程初始化超时"));
+      }, timeoutMs);
+      this.cancelInit = () => {
+        cleanup();
+        reject(new DOMException("Camera start cancelled", "AbortError"));
+      };
+      worker.addEventListener("message", onMessage);
+      worker.addEventListener("error", onError);
+      worker.postMessage(
+        {
+          type: "init",
+          modelAssetBuffer,
+          wasmBasePath: new URL(
+            APP_CONFIG.gestures.wasmBasePath,
+            globalThis.location?.href ?? "http://localhost/",
+          ).href,
+          visionBundlePath: assetUrl(APP_CONFIG.gestures.visionBundlePath),
+        },
+        [modelAssetBuffer.buffer],
+      );
+    });
+  }
+
+  detect(now: number): HandDetection {
+    if (
+      !this.active ||
+      !this.worker ||
+      this.video.readyState < 2 ||
+      this.video.currentTime === this.lastVideoTime ||
+      this.capturePending ||
+      this.inferencePending
+    )
       return this.lastDetection;
     this.lastVideoTime = this.video.currentTime;
-    const result = this.landmarker.detectForVideo(this.video, now);
+    this.capturePending = true;
+    const id = ++this.requestId;
+    const width = this.video.videoWidth || 640;
+    const height = this.video.videoHeight || 480;
+    const scale = Math.min(
+      1,
+      APP_CONFIG.gestures.inferenceMaxWidth / width,
+      APP_CONFIG.gestures.inferenceMaxHeight / height,
+    );
+    const options = {
+      resizeWidth: Math.max(1, Math.round(width * scale)),
+      resizeHeight: Math.max(1, Math.round(height * scale)),
+      resizeQuality: "low" as const,
+    };
+    void Promise.resolve()
+      .then(() => createImageBitmap(this.video, options))
+      .then((bitmap) => {
+        this.capturePending = false;
+        if (!this.active || !this.worker) {
+          bitmap.close();
+          return;
+        }
+        this.inferencePending = true;
+        this.lastTimestamp = Math.max(now, this.lastTimestamp + 1);
+        this.worker.postMessage(
+          {
+            type: "detect",
+            id,
+            timestamp: this.lastTimestamp,
+            bitmap,
+          },
+          [bitmap],
+        );
+      })
+      .catch((error: unknown) => {
+        this.capturePending = false;
+        this.inferencePending = false;
+        this.failRuntime(error);
+      });
+    return this.lastDetection;
+  }
+
+  private handleWorkerMessage = (event: MessageEvent<WorkerMessage>) => {
+    const message = event.data;
+    if (message.type === "runtimeError") {
+      this.inferencePending = false;
+      this.failRuntime(new Error(message.message));
+      return;
+    }
+    if (message.type !== "result" || !this.active) return;
+    this.inferencePending = false;
+    this.inferenceMs = message.inferenceMs;
+    this.detectionCount += 1;
+    const result = message;
     const readings = result.landmarks.map((landmarks, index) => {
-      const detectedHand =
-        result.handedness?.[index]?.[0]?.categoryName ?? "Right";
+      const detectedHand = result.handedness[index] ?? "Right";
       return {
         ...classifyHand(landmarks as Landmark[]),
         // MediaPipe expects mirrored selfie input; getUserMedia provides raw frames.
@@ -249,7 +317,28 @@ export class HandTracker {
       spread: measureDoubleHandSpread(readings),
       openness: measureSingleHandOpenness(readings),
     };
-    return this.lastDetection;
+  };
+
+  private handleWorkerError = (event: ErrorEvent) => {
+    event.preventDefault();
+    this.failRuntime(new Error(event.message || "手势工作线程运行失败"));
+  };
+
+  private failRuntime(error: unknown) {
+    if (!this.active) return;
+    this.active = false;
+    this.onRuntimeError(
+      error instanceof Error ? error : new Error(String(error)),
+    );
+  }
+
+  getPerformanceStats() {
+    return {
+      backend: "worker" as const,
+      inferenceMs: this.inferenceMs,
+      detectionCount: this.detectionCount,
+      capturePending: this.capturePending || this.inferencePending,
+    };
   }
 
   private drawLandmarks(hands: Landmark[][]) {
@@ -284,13 +373,23 @@ export class HandTracker {
 
   stop() {
     this.startVersion += 1;
+    this.cancelInit?.();
     this.active = false;
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
     this.video.srcObject = null;
-    this.landmarker?.close();
-    this.landmarker = null;
+    if (this.worker) {
+      this.worker.removeEventListener("message", this.handleWorkerMessage);
+      this.worker.removeEventListener("error", this.handleWorkerError);
+      this.worker.terminate();
+    }
+    this.worker = null;
     this.lastVideoTime = -1;
+    this.capturePending = false;
+    this.inferencePending = false;
+    this.lastTimestamp = 0;
+    this.inferenceMs = 0;
+    this.detectionCount = 0;
     this.lastDetection = {
       input: "none",
       readings: [],

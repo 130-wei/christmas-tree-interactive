@@ -18,6 +18,8 @@ export const APP_CONFIG = {
   gestures: {
     modelAssetPath: `${import.meta.env.BASE_URL}models/hand_landmarker.task`,
     wasmBasePath: `${import.meta.env.BASE_URL}mediapipe/wasm`,
+    workerPath: `${import.meta.env.BASE_URL}mediapipe/hand-worker.js`,
+    visionBundlePath: `${import.meta.env.BASE_URL}mediapipe/vision_bundle.js`,
     requiredFrames: {
       open: 3,
       fivePinch: 3,
@@ -41,6 +43,8 @@ export const APP_CONFIG = {
     opennessMinSpread: 0.22,
     opennessMaxSpread: 0.85,
     detectionIntervalMs: 33,
+    inferenceMaxWidth: 640,
+    inferenceMaxHeight: 480,
   },
   photos: {
     maxFiles: 21,

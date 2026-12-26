@@ -1,27 +1,58 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HandLandmarker } from "@mediapipe/tasks-vision";
 import { HandTracker } from "../src/input/handTracker";
 
 const mocks = vi.hoisted(() => ({
-  createFromOptions: vi.fn(),
-  forVisionTasks: vi.fn(),
   getUserMedia: vi.fn(),
   stopTrack: vi.fn(),
-  closeLandmarker: vi.fn(),
   play: vi.fn(),
   fetch: vi.fn(),
+  workerPost: vi.fn(),
+  workerTerminate: vi.fn(),
+  createImageBitmap: vi.fn(),
 }));
 
-vi.mock("@mediapipe/tasks-vision", () => ({
-  FilesetResolver: { forVisionTasks: mocks.forVisionTasks },
-  HandLandmarker: { createFromOptions: mocks.createFromOptions },
-}));
+class MockWorker {
+  static instances: MockWorker[] = [];
+  private listeners = new Map<string, Set<(event: unknown) => void>>();
 
-function createTracker() {
+  constructor() {
+    MockWorker.instances.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void) {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  postMessage(message: { type: string }) {
+    mocks.workerPost(message);
+    if (message.type === "init") {
+      queueMicrotask(() => this.emit({ type: "ready" }));
+    }
+  }
+
+  emit(data: unknown) {
+    for (const listener of this.listeners.get("message") ?? [])
+      listener({ data });
+  }
+
+  terminate() {
+    mocks.workerTerminate();
+  }
+}
+
+function createTracker(onRuntimeError: (error: Error) => void = () => {}) {
   const video = {
     srcObject: null,
     videoWidth: 960,
     videoHeight: 720,
+    readyState: 2,
+    currentTime: 0.01,
     play: mocks.play,
   } as unknown as HTMLVideoElement;
   const canvas = {
@@ -29,17 +60,22 @@ function createTracker() {
     height: 0,
     getContext: () => null,
   } as unknown as HTMLCanvasElement;
-  return new HandTracker(video, canvas);
+  return {
+    tracker: new HandTracker(video, canvas, onRuntimeError),
+    video,
+  };
 }
 
-describe("hand tracker lifecycle", () => {
+describe("hand tracker worker lifecycle", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    MockWorker.instances = [];
     vi.stubGlobal("navigator", {
       mediaDevices: { getUserMedia: mocks.getUserMedia },
     });
     vi.stubGlobal("fetch", mocks.fetch);
-    mocks.forVisionTasks.mockResolvedValue({});
+    vi.stubGlobal("Worker", MockWorker);
+    vi.stubGlobal("createImageBitmap", mocks.createImageBitmap);
     mocks.fetch.mockResolvedValue({
       ok: true,
       arrayBuffer: async () => new ArrayBuffer(8),
@@ -48,35 +84,12 @@ describe("hand tracker lifecycle", () => {
       getTracks: () => [{ stop: mocks.stopTrack }],
     });
     mocks.play.mockResolvedValue(undefined);
+    mocks.createImageBitmap.mockResolvedValue({ close: vi.fn() });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-  });
-
-  it("falls back to CPU when GPU initialization fails", async () => {
-    mocks.createFromOptions
-      .mockRejectedValueOnce(new Error("GPU unavailable"))
-      .mockResolvedValueOnce({ close: mocks.closeLandmarker });
-    const tracker = createTracker();
-
-    await tracker.start();
-
-    expect(HandLandmarker.createFromOptions).toHaveBeenCalledTimes(2);
-    expect(mocks.createFromOptions.mock.calls[0][1].baseOptions.delegate).toBe(
-      "GPU",
-    );
-    expect(mocks.createFromOptions.mock.calls[1][1].baseOptions.delegate).toBe(
-      "CPU",
-    );
-    expect(
-      mocks.createFromOptions.mock.calls[0][1].baseOptions.modelAssetBuffer,
-    ).toBeInstanceOf(Uint8Array);
-    expect(mocks.stopTrack).not.toHaveBeenCalled();
-    tracker.stop();
-    expect(mocks.stopTrack).toHaveBeenCalledOnce();
-    expect(mocks.closeLandmarker).toHaveBeenCalledOnce();
   });
 
   it("shows video before model loading and stops it if playback fails", async () => {
@@ -85,41 +98,19 @@ describe("hand tracker lifecycle", () => {
       order.push("video");
       return Promise.reject(new Error("playback rejected"));
     });
-    mocks.createFromOptions.mockImplementation(() => {
-      order.push("model");
-      return Promise.resolve({ close: mocks.closeLandmarker });
-    });
-    const tracker = createTracker();
+    const { tracker } = createTracker();
 
     await expect(tracker.start()).rejects.toThrow("playback rejected");
 
     expect(mocks.stopTrack).toHaveBeenCalledOnce();
     expect(order).toEqual(["video"]);
-    expect(mocks.createFromOptions).not.toHaveBeenCalled();
-  });
-
-  it("switches to CPU when GPU initialization exceeds its deadline", async () => {
-    vi.useFakeTimers();
-    mocks.createFromOptions
-      .mockImplementationOnce(() => new Promise(() => {}))
-      .mockResolvedValueOnce({ close: mocks.closeLandmarker });
-    const tracker = createTracker();
-    const stages: string[] = [];
-
-    const starting = tracker.start((stage) => stages.push(stage));
-    await vi.advanceTimersByTimeAsync(12000);
-    await starting;
-
-    expect(stages).toContain("gpu");
-    expect(stages).toContain("cpu");
-    expect(mocks.createFromOptions).toHaveBeenCalledTimes(2);
-    tracker.stop();
+    expect(MockWorker.instances).toHaveLength(0);
   });
 
   it("rejects a permission request that never settles", async () => {
     vi.useFakeTimers();
     mocks.getUserMedia.mockImplementation(() => new Promise(() => {}));
-    const tracker = createTracker();
+    const { tracker } = createTracker();
 
     const starting = tracker.start();
     const assertion = expect(starting).rejects.toThrow("等待摄像头授权超时");
@@ -140,10 +131,7 @@ describe("hand tracker lifecycle", () => {
           }, 40000);
         }),
     );
-    mocks.createFromOptions.mockResolvedValue({
-      close: mocks.closeLandmarker,
-    });
-    const tracker = createTracker();
+    const { tracker } = createTracker();
     const stages: string[] = [];
 
     const starting = tracker.start((stage) => stages.push(stage));
@@ -151,6 +139,107 @@ describe("hand tracker lifecycle", () => {
     await starting;
 
     expect(stages).toContain("ready");
+    expect(MockWorker.instances).toHaveLength(1);
     tracker.stop();
+    expect(mocks.workerTerminate).toHaveBeenCalledOnce();
+    expect(mocks.stopTrack).toHaveBeenCalledOnce();
+  });
+
+  it("keeps inference off the synchronous path and only captures one frame at a time", async () => {
+    let resolveBitmap: (value: { close: () => void }) => void = () => {};
+    mocks.createImageBitmap.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBitmap = resolve;
+        }),
+    );
+    const { tracker, video } = createTracker();
+    await tracker.start();
+    const initial = tracker.detect(100);
+    await Promise.resolve();
+
+    expect(mocks.createImageBitmap).toHaveBeenCalledTimes(1);
+    expect(mocks.createImageBitmap).toHaveBeenCalledWith(video, {
+      resizeWidth: 640,
+      resizeHeight: 480,
+      resizeQuality: "low",
+    });
+    video.currentTime = 0.02;
+    expect(tracker.detect(133)).toBe(initial);
+    expect(mocks.createImageBitmap).toHaveBeenCalledTimes(1);
+
+    resolveBitmap({ close: vi.fn() });
+    await vi.waitFor(() => {
+      expect(
+        mocks.workerPost.mock.calls.some(
+          ([message]) => message.type === "detect",
+        ),
+      ).toBe(true);
+    });
+    MockWorker.instances[0].emit({
+      type: "result",
+      id: 1,
+      inferenceMs: 12,
+      landmarks: [],
+      handedness: [],
+    });
+
+    expect(tracker.detect(166)).not.toBe(initial);
+    expect(tracker.getPerformanceStats()).toMatchObject({
+      backend: "worker",
+      inferenceMs: 12,
+      detectionCount: 1,
+      capturePending: true,
+    });
+    tracker.stop();
+  });
+
+  it("closes a late captured frame after the camera is stopped", async () => {
+    let resolveBitmap: (value: { close: () => void }) => void = () => {};
+    const close = vi.fn();
+    mocks.createImageBitmap.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveBitmap = resolve;
+        }),
+    );
+    const { tracker } = createTracker();
+    await tracker.start();
+    tracker.detect(100);
+    await Promise.resolve();
+    tracker.stop();
+
+    resolveBitmap({ close });
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(
+      mocks.workerPost.mock.calls.some(
+        ([message]) => message.type === "detect",
+      ),
+    ).toBe(false);
+  });
+
+  it("reports worker inference failures without throwing into rendering", async () => {
+    const onRuntimeError = vi.fn();
+    const { tracker } = createTracker(onRuntimeError);
+    await tracker.start();
+    tracker.detect(100);
+    await vi.waitFor(() => {
+      expect(
+        mocks.workerPost.mock.calls.some(
+          ([message]) => message.type === "detect",
+        ),
+      ).toBe(true);
+    });
+
+    MockWorker.instances[0].emit({
+      type: "runtimeError",
+      id: 1,
+      message: "inference failed",
+    });
+
+    expect(onRuntimeError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "inference failed" }),
+    );
+    expect(tracker.getPerformanceStats().capturePending).toBe(false);
   });
 });
