@@ -32,10 +32,23 @@ describe("gesture state machine", () => {
     expect(machine.getDebug().stable).toBe("none");
   });
 
-  it("requires a sustained fist", () => {
+  it("requires a true fist to remain stable for one second", () => {
     const machine = new GestureStateMachine();
-    for (let i = 1; i <= 9; i++)
+    for (let i = 1; i <= 24; i++)
       expect(machine.update("fist", i * 40)).toBeNull();
-    expect(machine.update("fist", 400)).toBe("fist");
+    expect(machine.update("fist", 1000)).toBeNull();
+    expect(machine.update("fist", 1040)).toBe("fist");
+  });
+
+  it("restarts the fist timer after a five-finger pinch", () => {
+    const machine = new GestureStateMachine();
+    machine.update("fist", 40);
+    machine.update("fist", 80);
+    machine.update("fist", 920);
+    machine.update("fivePinch", 960);
+    machine.update("fist", 1000);
+    machine.update("fist", 1040);
+    machine.update("fist", 1960);
+    expect(machine.update("fist", 2000)).toBe("fist");
   });
 });

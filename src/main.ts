@@ -16,7 +16,6 @@ import {
   Hand,
   Copy,
   Vibrate,
-  Scissors,
   Grip,
   MousePointer2,
   Maximize2,
@@ -54,7 +53,6 @@ const iconSet = {
   Hand,
   Copy,
   Vibrate,
-  Scissors,
   Grip,
   MousePointer2,
   Maximize2,
@@ -144,9 +142,9 @@ function setMode(nextMode: SceneMode, synchronizeScene = true) {
       button.setAttribute("aria-pressed", String(selected));
     });
   const hints: Record<SceneMode, string> = {
-    tree: "右手两指变成星光云 · 左手捏合顺序看照片",
+    tree: "右手张掌进入星光云 · 五指张合缩放，握拳返回",
     scatter: "双掌靠近聚成树，拉开展开星光云",
-    galaxy: "右手张掌移动星云 · 左手捏住照片，松开归位",
+    galaxy: "右手掌心平移 · 五指捏合缩小、张开放大",
   };
   element("gesture-hint").lastElementChild!.textContent = hints[nextMode];
 }
@@ -208,10 +206,7 @@ function stepPhoto(direction: number) {
   openPhoto(photos[next].id);
 }
 
-function handleGesture(
-  gesture: GestureInput,
-  pointer: { x: number; y: number } | null,
-) {
+function handleGesture(gesture: GestureInput) {
   if (activePhotoId) {
     if (gesture === "fist") {
       closePhoto();
@@ -219,15 +214,12 @@ function handleGesture(
     }
     return;
   }
-  if (gesture === "one") setMode("tree");
-  if (gesture === "v") setMode("galaxy");
-  else if (gesture === "open") setMode("galaxy");
+  if (gesture === "open" || gesture === "fivePinch") setMode("galaxy");
   else if (gesture === "fist") {
     closePhoto();
     setMode("tree");
     scene.setCloudPointer(0, 0);
   } else if (gesture === "pinch") openNextPhoto();
-  void pointer;
 }
 
 async function startCamera() {
@@ -276,7 +268,7 @@ async function startCamera() {
     cameraActive = true;
     cameraConnectionLabel.textContent = "手势已连接";
     cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
-    showToast("一指成树，两指星云；左手捏合看照片，握拳返回");
+    showToast("右手张掌进入星云，五指张合缩放；握拳 1 秒返回");
   } catch (error) {
     nextTracker?.stop();
     if (requestId !== cameraRequestId) return;
@@ -570,6 +562,7 @@ function frame(now: number) {
         !activePhotoId
       ) {
         scene.setDispersion(detection.spread);
+        scene.setCloudScale(1);
         const spreadMode: SceneMode =
           detection.spread < 0.14
             ? "tree"
@@ -578,13 +571,16 @@ function frame(now: number) {
               : "scatter";
         if (spreadMode !== mode) setMode(spreadMode, false);
       }
-      if (gesture) handleGesture(gesture, detection.pointer);
+      if (gesture) handleGesture(gesture);
       if (
-        gestureState.getDebug().stable === "open" &&
+        ["open", "fivePinch"].includes(gestureState.getDebug().stable) &&
         detection.pointer &&
+        detection.openness !== null &&
         !activePhotoId
-      )
+      ) {
         scene.setCloudPointer(detection.pointer.x, detection.pointer.y);
+        scene.setCloudScale(0.55 + detection.openness * 1.05);
+      }
       if (photoOpenedByGesture && activePhotoId) {
         const leftHandVisible = detection.readings.some(
           (reading) => reading.handedness === "Left",
@@ -639,6 +635,7 @@ Object.assign(window, {
         false,
       );
     },
+    setCloudScale: (value: number) => scene.setCloudScale(value),
     getBuildId: () => APP_CONFIG.buildId,
     getCommit: () => APP_CONFIG.commit,
     getFps: () => fps,

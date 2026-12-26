@@ -21,6 +21,31 @@ function fingerExtended(
   return tipToWrist > pipToWrist * 1.12 && knuckleToTip > pipToWrist * 0.55;
 }
 
+function fingertipFeatures(points: Landmark[], handSize: number) {
+  const tips = [4, 8, 12, 16, 20].map((index) => points[index]);
+  const spread = pointSpread(tips, handSize);
+  const fingerSpread = pointSpread(tips.slice(1), handSize);
+  const tipDistance =
+    tips.reduce((sum, point) => sum + distance(point, points[0]), 0) /
+    tips.length /
+    handSize;
+  return { spread, fingerSpread, tipDistance };
+}
+
+function pointSpread(tips: Landmark[], handSize: number) {
+  const center = { x: 0, y: 0, z: 0 };
+  for (const point of tips) {
+    center.x += point.x / tips.length;
+    center.y += point.y / tips.length;
+    center.z += (point.z ?? 0) / tips.length;
+  }
+  return (
+    tips.reduce((sum, point) => sum + distance(point, center), 0) /
+    tips.length /
+    handSize
+  );
+}
+
 export function classifyHand(landmarks: Landmark[]): HandReading {
   if (
     landmarks.length !== 21 ||
@@ -45,37 +70,34 @@ export function classifyHand(landmarks: Landmark[]): HandReading {
     (tip) => distance(landmarks[tip], wrist) / handSize,
   );
   const compact = curledTips.filter((value) => value < 1.75).length;
+  const { spread, fingerSpread, tipDistance } = fingertipFeatures(
+    landmarks,
+    handSize,
+  );
+  const thumbRaised =
+    distance(landmarks[4], wrist) / handSize > 1.9 &&
+    distance(landmarks[4], landmarks[9]) / handSize > 1.1;
 
   let gesture: HandGesture = "unknown";
   let confidence = 0.55;
 
-  if (pinch && middle && ring) {
+  if (
+    spread < APP_CONFIG.gestures.fivePinchMaxSpread &&
+    fingerSpread < APP_CONFIG.gestures.fivePinchMaxFingerSpread &&
+    tipDistance > APP_CONFIG.gestures.fivePinchMinTipDistance
+  ) {
+    gesture = "fivePinch";
+    confidence = 0.9;
+  } else if (pinch && middle && ring) {
     gesture = "pinch";
     confidence = Math.min(
       0.98,
       0.75 + (APP_CONFIG.gestures.pinchRatio - pinchGap) * 0.25,
     );
-  } else if (index && middle && !ring && !pinky) {
-    gesture = "v";
-    confidence = 0.92;
-  } else if (
-    index &&
-    !middle &&
-    !ring &&
-    !pinky &&
-    compact >= 2 &&
-    pinchGap > APP_CONFIG.gestures.pinchRatio
-  ) {
-    gesture = "one";
-    confidence = 0.9;
   } else if (extendedCount === 4 && pinchGap > 0.65) {
     gesture = "open";
     confidence = Math.min(0.98, 0.82 + pinchGap * 0.08);
-  } else if (
-    extendedCount <= 1 &&
-    compact >= 3 &&
-    pinchGap > APP_CONFIG.gestures.pinchRatio
-  ) {
+  } else if (extendedCount === 0 && compact === 4 && !thumbRaised) {
     gesture = "fist";
     confidence = 0.88;
   }
@@ -99,25 +121,43 @@ export function combineHands(readings: HandReading[]): GestureInput {
   )
     return "pinch";
   if (
-    readings.some(
-      (reading) => reading.gesture === "v" && reading.handedness !== "Left",
-    )
-  )
-    return "v";
-  if (
-    readings.some(
-      (reading) => reading.gesture === "one" && reading.handedness !== "Left",
-    )
-  )
-    return "one";
-  if (
+    readings.length === 1 &&
     readings.some(
       (reading) => reading.gesture === "open" && reading.handedness !== "Left",
     )
   )
     return "open";
+  if (
+    readings.length === 1 &&
+    readings.some(
+      (reading) =>
+        reading.gesture === "fivePinch" && reading.handedness !== "Left",
+    )
+  )
+    return "fivePinch";
   if (gestures.every((gesture) => gesture === "fist")) return "fist";
   return "unknown";
+}
+
+export function measureSingleHandOpenness(readings: HandReading[]) {
+  if (
+    readings.length !== 1 ||
+    readings[0].handedness === "Left" ||
+    !["open", "fivePinch"].includes(readings[0].gesture)
+  )
+    return null;
+  const { landmarks } = readings[0];
+  const handSize = Math.max(distance(landmarks[0], landmarks[9]), 0.001);
+  const { spread } = fingertipFeatures(landmarks, handSize);
+  return clamp01(
+    (spread - APP_CONFIG.gestures.opennessMinSpread) /
+      (APP_CONFIG.gestures.opennessMaxSpread -
+        APP_CONFIG.gestures.opennessMinSpread),
+  );
+}
+
+function clamp01(value: number) {
+  return Math.min(1, Math.max(0, value));
 }
 
 export function measureDoubleHandSpread(readings: HandReading[]) {

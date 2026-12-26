@@ -1,6 +1,10 @@
 import { FilesetResolver, HandLandmarker } from "@mediapipe/tasks-vision";
 import { APP_CONFIG } from "../config";
-import { combineHands, measureDoubleHandSpread } from "../gestures/classifier";
+import {
+  combineHands,
+  measureDoubleHandSpread,
+  measureSingleHandOpenness,
+} from "../gestures/classifier";
 import { classifyHand } from "../gestures/classifier";
 import type { GestureInput, HandReading, Landmark } from "../types";
 
@@ -33,6 +37,7 @@ export interface HandDetection {
   readings: HandReading[];
   pointer: { x: number; y: number } | null;
   spread: number | null;
+  openness: number | null;
 }
 
 export type HandTrackerStage =
@@ -81,6 +86,7 @@ export class HandTracker {
     readings: [],
     pointer: null,
     spread: null,
+    openness: null,
   };
 
   constructor(
@@ -205,7 +211,13 @@ export class HandTracker {
 
   detect(now: number): HandDetection {
     if (!this.active || !this.landmarker || this.video.readyState < 2)
-      return { input: "none", readings: [], pointer: null, spread: null };
+      return {
+        input: "none",
+        readings: [],
+        pointer: null,
+        spread: null,
+        openness: null,
+      };
     if (this.video.currentTime === this.lastVideoTime)
       return this.lastDetection;
     this.lastVideoTime = this.video.currentTime;
@@ -222,10 +234,11 @@ export class HandTracker {
     });
     this.drawLandmarks(result.landmarks as Landmark[][]);
     const pointerHand =
-      readings.find(
-        (reading) =>
-          reading.gesture === "open" && reading.handedness !== "Left",
-      ) ?? readings.find((reading) => reading.gesture === "pinch");
+      readings.length === 1 &&
+      readings[0].handedness !== "Left" &&
+      ["open", "fivePinch"].includes(readings[0].gesture)
+        ? readings[0]
+        : undefined;
     const pointerLandmark = pointerHand?.landmarks[9];
     this.lastDetection = {
       input: combineHands(readings),
@@ -234,6 +247,7 @@ export class HandTracker {
         ? { x: (1 - pointerLandmark.x) * 2 - 1, y: 1 - pointerLandmark.y * 2 }
         : null,
       spread: measureDoubleHandSpread(readings),
+      openness: measureSingleHandOpenness(readings),
     };
     return this.lastDetection;
   }
@@ -282,6 +296,7 @@ export class HandTracker {
       readings: [],
       pointer: null,
       spread: null,
+      openness: null,
     };
     const context = this.canvas.getContext("2d");
     context?.clearRect(0, 0, this.canvas.width, this.canvas.height);

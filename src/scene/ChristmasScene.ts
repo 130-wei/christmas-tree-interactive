@@ -66,6 +66,9 @@ export class ChristmasScene {
   private twinkle = 1;
   private cloudOffset = new THREE.Vector2();
   private cloudOffsetTarget = new THREE.Vector2();
+  private cloudScale = 1;
+  private cloudScaleTarget = 1;
+  private baseRootScale = 1;
   private basePixelRatio = Math.min(
     window.devicePixelRatio || 1,
     APP_CONFIG.scene.maxPixelRatio,
@@ -359,12 +362,19 @@ export class ChristmasScene {
   setMode(mode: SceneMode) {
     this.mode = mode;
     this.dispersionTarget = mode === "tree" ? 0 : mode === "scatter" ? 0.5 : 1;
-    if (mode === "tree") this.cloudOffsetTarget.set(0, 0);
+    if (mode === "tree") {
+      this.cloudOffsetTarget.set(0, 0);
+      this.cloudScaleTarget = 1;
+    }
   }
 
   setCloudPointer(x: number | null, y: number | null) {
     if (x === null || y === null) return;
     this.cloudOffsetTarget.set(x * 3.2, y * 2.2);
+  }
+
+  setCloudScale(scale: number) {
+    this.cloudScaleTarget = THREE.MathUtils.clamp(scale, 0.55, 1.6);
   }
 
   setTheme(theme: ThemeName) {
@@ -472,6 +482,7 @@ export class ChristmasScene {
       rotationY: this.root.rotation.y,
       distance: this.camera.position.z,
       dispersion: this.dispersion,
+      cloudScale: this.cloudScale,
     };
   }
 
@@ -511,8 +522,8 @@ export class ChristmasScene {
     this.rootX = this.immersive ? 0 : width > 900 ? 2.7 : width > 640 ? 1.5 : 0;
     this.root.position.y =
       width <= 640 ? (this.immersive ? -0.85 : -1.65) : -0.05;
-    const scale = width <= 640 ? (this.immersive ? 0.78 : 0.56) : 1;
-    this.root.scale.setScalar(scale);
+    this.baseRootScale = width <= 640 ? (this.immersive ? 0.78 : 0.56) : 1;
+    this.root.scale.setScalar(this.baseRootScale);
   }
 
   setPerformanceScale(scale: number) {
@@ -531,6 +542,11 @@ export class ChristmasScene {
       (this.dispersionTarget - this.dispersion) * dispersionBlend;
     const dispersion = smoothstep(0, 1, this.dispersion);
     this.cloudOffset.lerp(this.cloudOffsetTarget, dispersionBlend);
+    this.cloudScale +=
+      (this.cloudScaleTarget - this.cloudScale) * dispersionBlend;
+    this.root.scale.setScalar(
+      this.baseRootScale * THREE.MathUtils.lerp(1, this.cloudScale, dispersion),
+    );
 
     for (let index = 0; index < this.positions.length; index++) {
       this.targets[index] = THREE.MathUtils.lerp(

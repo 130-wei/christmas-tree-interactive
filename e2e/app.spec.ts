@@ -6,6 +6,7 @@ declare global {
       getMode: () => string;
       setMode: (mode: "tree" | "scatter" | "galaxy") => void;
       setDispersion: (value: number) => void;
+      setCloudScale: (value: number) => void;
       openPhoto: (id: string) => void;
       getPhotoCount: () => number;
       getPhotoScreenPositions: () => { id: string; x: number; y: number }[];
@@ -14,6 +15,7 @@ declare global {
         rotationY: number;
         distance: number;
         dispersion: number;
+        cloudScale: number;
       };
       getBuildId: () => string;
       getCommit: () => string;
@@ -124,6 +126,27 @@ test("theme, light and quality controls change settings without changing mode", 
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
   await page.locator("#rotation-button").click();
   await expect(page.locator("#rotation-button")).toContainText("继续自转");
+});
+
+test("five-finger openness continuously scales the cloud without changing mode", async ({
+  page,
+}) => {
+  await page.locator('[data-mode="galaxy"]').click();
+  await page.evaluate(() => window.__christmas.setCloudScale(0.55));
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__christmas.getInteractionState().cloudScale),
+    )
+    .toBeLessThan(0.7);
+  await page.evaluate(() => window.__christmas.setCloudScale(1.6));
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.__christmas.getInteractionState().cloudScale),
+    )
+    .toBeGreaterThan(1.4);
+  expect(await page.evaluate(() => window.__christmas.getMode())).toBe(
+    "galaxy",
+  );
 });
 
 test("double-hand dispersion continuously blends tree and galaxy", async ({

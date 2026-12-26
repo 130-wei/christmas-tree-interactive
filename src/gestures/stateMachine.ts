@@ -5,6 +5,7 @@ export class GestureStateMachine {
   private candidate: GestureInput = "none";
   private stable: GestureInput = "none";
   private frames = 0;
+  private candidateStartedAt = 0;
   private lastSeenAt = 0;
   private lastEmittedAt = new Map<GestureInput, number>();
 
@@ -12,6 +13,7 @@ export class GestureStateMachine {
     if (input === "none") {
       this.candidate = "none";
       this.frames = 0;
+      this.candidateStartedAt = 0;
       if (now - this.lastSeenAt > APP_CONFIG.gestures.lostGraceMs)
         this.stable = "none";
       return null;
@@ -21,6 +23,7 @@ export class GestureStateMachine {
     if (input === "unknown") {
       this.candidate = "unknown";
       this.frames = 0;
+      this.candidateStartedAt = 0;
       return null;
     }
 
@@ -28,10 +31,17 @@ export class GestureStateMachine {
     else {
       this.candidate = input;
       this.frames = 1;
+      this.candidateStartedAt = now;
     }
 
     const required = APP_CONFIG.gestures.requiredFrames[input];
-    if (this.frames < required || this.stable === input) return null;
+    const requiredMs = APP_CONFIG.gestures.requiredMs[input];
+    if (
+      this.frames < required ||
+      now - this.candidateStartedAt < requiredMs ||
+      this.stable === input
+    )
+      return null;
 
     const lastEmitted = this.lastEmittedAt.get(input) ?? -Infinity;
     if (now - lastEmitted < APP_CONFIG.gestures.cooldownMs) return null;
@@ -46,6 +56,7 @@ export class GestureStateMachine {
     if (this.candidate === input) {
       this.candidate = "none";
       this.frames = 0;
+      this.candidateStartedAt = 0;
     }
   }
 
@@ -53,6 +64,7 @@ export class GestureStateMachine {
     this.candidate = "none";
     this.stable = "none";
     this.frames = 0;
+    this.candidateStartedAt = 0;
     this.lastSeenAt = 0;
     this.lastEmittedAt.clear();
   }

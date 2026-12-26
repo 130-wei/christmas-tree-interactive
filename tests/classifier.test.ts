@@ -3,10 +3,13 @@ import {
   classifyHand,
   combineHands,
   measureDoubleHandSpread,
+  measureSingleHandOpenness,
 } from "../src/gestures/classifier";
 import type { Landmark } from "../src/types";
 
-function hand(shape: "open" | "fist" | "v" | "pinch" | "one"): Landmark[] {
+function hand(
+  shape: "open" | "fist" | "v" | "pinch" | "one" | "fivePinch" | "thumbsUp",
+): Landmark[] {
   const points = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.65 }));
   points[0] = { x: 0.5, y: 0.82 };
   points[9] = { x: 0.5, y: 0.56 };
@@ -28,9 +31,9 @@ function hand(shape: "open" | "fist" | "v" | "pinch" | "one"): Landmark[] {
     };
   }
   points[4] = { x: 0.28, y: 0.58 };
-  if (shape === "fist" || shape === "v" || shape === "one") {
+  if (["fist", "v", "one", "thumbsUp"].includes(shape)) {
     const folded =
-      shape === "fist"
+      shape === "fist" || shape === "thumbsUp"
         ? [5, 9, 13, 17]
         : shape === "one"
           ? [9, 13, 17]
@@ -45,16 +48,26 @@ function hand(shape: "open" | "fist" | "v" | "pinch" | "one"): Landmark[] {
     points[8] = { x: 0.41, y: 0.35 };
     points[4] = { x: 0.415, y: 0.35 };
   }
+  if (shape === "fivePinch") {
+    points[4] = { x: 0.44, y: 0.46 };
+    points[8] = { x: 0.46, y: 0.39 };
+    points[12] = { x: 0.5, y: 0.35 };
+    points[16] = { x: 0.54, y: 0.38 };
+    points[20] = { x: 0.59, y: 0.42 };
+  }
+  if (shape === "thumbsUp") points[4] = { x: 0.28, y: 0.3 };
   return points;
 }
 
 describe("hand classifier", () => {
-  it("distinguishes all five supported gesture families", () => {
+  it("distinguishes supported gestures and ignores one or two fingers", () => {
     expect(classifyHand(hand("open")).gesture).toBe("open");
     expect(classifyHand(hand("fist")).gesture).toBe("fist");
-    expect(classifyHand(hand("v")).gesture).toBe("v");
+    expect(classifyHand(hand("v")).gesture).toBe("unknown");
     expect(classifyHand(hand("pinch")).gesture).toBe("pinch");
-    expect(classifyHand(hand("one")).gesture).toBe("one");
+    expect(classifyHand(hand("one")).gesture).toBe("unknown");
+    expect(classifyHand(hand("fivePinch")).gesture).toBe("fivePinch");
+    expect(classifyHand(hand("thumbsUp")).gesture).toBe("unknown");
   });
 
   it("rejects malformed landmarks", () => {
@@ -74,10 +87,13 @@ describe("hand classifier", () => {
   });
 
   it("routes shape gestures to the right hand and photo pinch to the left", () => {
-    const one = { ...classifyHand(hand("one")), handedness: "Right" as const };
-    const leftOne = { ...one, handedness: "Left" as const };
-    const rightV = {
-      ...classifyHand(hand("v")),
+    const rightOpen = {
+      ...classifyHand(hand("open")),
+      handedness: "Right" as const,
+    };
+    const leftOpen = { ...rightOpen, handedness: "Left" as const };
+    const rightFivePinch = {
+      ...classifyHand(hand("fivePinch")),
       handedness: "Right" as const,
     };
     const leftPinch = {
@@ -88,10 +104,29 @@ describe("hand classifier", () => {
       ...leftPinch,
       handedness: "Right" as const,
     };
-    expect(combineHands([one])).toBe("one");
-    expect(combineHands([leftOne])).toBe("unknown");
-    expect(combineHands([rightV, leftPinch])).toBe("pinch");
+    expect(combineHands([rightOpen])).toBe("open");
+    expect(combineHands([leftOpen])).toBe("unknown");
+    expect(combineHands([rightFivePinch])).toBe("fivePinch");
+    expect(combineHands([rightOpen, leftPinch])).toBe("pinch");
     expect(combineHands([rightPinch])).toBe("unknown");
+    expect(combineHands([rightFivePinch, leftOpen])).toBe("unknown");
+  });
+
+  it("maps one right hand to continuous openness but never two hands", () => {
+    const open = {
+      ...classifyHand(hand("open")),
+      handedness: "Right" as const,
+    };
+    const fivePinch = {
+      ...classifyHand(hand("fivePinch")),
+      handedness: "Right" as const,
+    };
+    expect(measureSingleHandOpenness([open])).toBeGreaterThan(0.8);
+    expect(measureSingleHandOpenness([fivePinch])).toBeLessThan(0.2);
+    expect(measureSingleHandOpenness([open, fivePinch])).toBeNull();
+    expect(
+      measureSingleHandOpenness([{ ...open, handedness: "Left" }]),
+    ).toBeNull();
   });
 
   it("maps two open palms to a continuous spread value", () => {
