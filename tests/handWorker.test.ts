@@ -113,6 +113,46 @@ describe("classic hand worker", () => {
     ).toEqual(["gpu", "cpu"]);
   });
 
+  it("uses CPU directly on software WebGL renderers", async () => {
+    const worker = createWorkerHarness();
+    worker.createFromOptions.mockResolvedValue({ close: vi.fn() });
+    Object.assign(worker.context, {
+      OffscreenCanvas: class {
+        getContext() {
+          return {
+            getExtension: (name: string) =>
+              name === "WEBGL_debug_renderer_info"
+                ? { UNMASKED_RENDERER_WEBGL: 1 }
+                : { loseContext: vi.fn() },
+            getParameter: () => "ANGLE (Google, SwiftShader Device)",
+          };
+        }
+      },
+    });
+
+    worker.emit({
+      type: "init",
+      modelAssetBuffer: new Uint8Array(8),
+      wasmBasePath: "/mediapipe/wasm",
+      visionBundlePath: "/mediapipe/vision_bundle.js",
+    });
+    await vi.waitFor(() =>
+      expect(worker.posted.some((message) => message.type === "ready")).toBe(
+        true,
+      ),
+    );
+
+    expect(worker.createFromOptions).toHaveBeenCalledTimes(1);
+    expect(worker.createFromOptions.mock.calls[0][1].baseOptions.delegate).toBe(
+      "CPU",
+    );
+    expect(
+      worker.posted
+        .filter((message) => message.type === "stage")
+        .map((message) => message.stage),
+    ).toEqual(["cpu"]);
+  });
+
   it("returns inference results and closes every transferred bitmap", async () => {
     const worker = createWorkerHarness();
     const detectForVideo = vi.fn(() => ({

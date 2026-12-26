@@ -21,7 +21,14 @@ test("camera and hand model initialize without hanging", async ({
   const failedRequests: string[] = [];
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text());
+    if (
+      message.type() === "error" &&
+      // MediaPipe emits this CPU initialization INFO through console.error.
+      !message
+        .text()
+        .includes("Created TensorFlow Lite XNNPACK delegate for CPU")
+    )
+      consoleErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
     failedRequests.push(

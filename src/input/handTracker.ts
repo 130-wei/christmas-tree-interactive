@@ -72,6 +72,8 @@ export class HandTracker {
   private requestId = 0;
   private capturePending = false;
   private inferencePending = false;
+  private captureSurface: OffscreenCanvas | null = null;
+  private captureContext: OffscreenCanvasRenderingContext2D | null = null;
   private lastTimestamp = 0;
   private inferenceMs = 0;
   private detectionCount = 0;
@@ -252,7 +254,15 @@ export class HandTracker {
       resizeQuality: "low" as const,
     };
     void Promise.resolve()
-      .then(() => createImageBitmap(this.video, options))
+      .then(() => {
+        const capture = this.captureFrame(options);
+        return withTimeout(
+          Promise.resolve(capture),
+          5000,
+          "摄像头帧捕获超时",
+          (bitmap) => bitmap.close(),
+        );
+      })
       .then((bitmap) => {
         this.capturePending = false;
         if (!this.active || !this.worker) {
@@ -277,6 +287,39 @@ export class HandTracker {
         this.failRuntime(error);
       });
     return this.lastDetection;
+  }
+
+  private captureFrame(options: {
+    resizeWidth: number;
+    resizeHeight: number;
+    resizeQuality: "low";
+  }): ImageBitmap | Promise<ImageBitmap> {
+    if (typeof OffscreenCanvas !== "undefined") {
+      if (
+        !this.captureSurface ||
+        this.captureSurface.width !== options.resizeWidth ||
+        this.captureSurface.height !== options.resizeHeight
+      ) {
+        this.captureSurface = new OffscreenCanvas(
+          options.resizeWidth,
+          options.resizeHeight,
+        );
+        this.captureContext = this.captureSurface.getContext("2d", {
+          alpha: false,
+        });
+      }
+      if (this.captureContext) {
+        this.captureContext.drawImage(
+          this.video,
+          0,
+          0,
+          options.resizeWidth,
+          options.resizeHeight,
+        );
+        return this.captureSurface!.transferToImageBitmap();
+      }
+    }
+    return createImageBitmap(this.video, options);
   }
 
   private handleWorkerMessage = (event: MessageEvent<WorkerMessage>) => {
@@ -387,6 +430,8 @@ export class HandTracker {
     this.lastVideoTime = -1;
     this.capturePending = false;
     this.inferencePending = false;
+    this.captureSurface = null;
+    this.captureContext = null;
     this.lastTimestamp = 0;
     this.inferenceMs = 0;
     this.detectionCount = 0;

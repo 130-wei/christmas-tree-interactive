@@ -218,6 +218,41 @@ describe("hand tracker worker lifecycle", () => {
     ).toBe(false);
   });
 
+  it("captures resized video frames synchronously when OffscreenCanvas is available", async () => {
+    const close = vi.fn();
+    const drawImage = vi.fn();
+    const transferToImageBitmap = vi.fn(() => ({ close }));
+    class MockOffscreenCanvas {
+      constructor(
+        public width: number,
+        public height: number,
+      ) {}
+      getContext() {
+        return { drawImage };
+      }
+      transferToImageBitmap() {
+        return transferToImageBitmap();
+      }
+    }
+    vi.stubGlobal("OffscreenCanvas", MockOffscreenCanvas);
+    const { tracker, video } = createTracker();
+    await tracker.start();
+
+    tracker.detect(100);
+    await vi.waitFor(() => {
+      expect(
+        mocks.workerPost.mock.calls.some(
+          ([message]) => message.type === "detect",
+        ),
+      ).toBe(true);
+    });
+
+    expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 640, 480);
+    expect(transferToImageBitmap).toHaveBeenCalledOnce();
+    expect(mocks.createImageBitmap).not.toHaveBeenCalled();
+    tracker.stop();
+  });
+
   it("reports worker inference failures without throwing into rendering", async () => {
     const onRuntimeError = vi.fn();
     const { tracker } = createTracker(onRuntimeError);

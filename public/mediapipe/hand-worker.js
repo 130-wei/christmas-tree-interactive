@@ -53,6 +53,20 @@ async function createHandLandmarker(
     minHandPresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
   };
+  const createCpuLandmarker = () =>
+    withTimeout(
+      HandLandmarker.createFromOptions(fileset, {
+        ...options,
+        baseOptions: { ...options.baseOptions, delegate: "CPU" },
+      }),
+      15000,
+      "兼容模式手势模型初始化超时",
+      (lateLandmarker) => lateLandmarker.close(),
+    );
+  if (prefersCpuDelegate()) {
+    self.postMessage({ type: "stage", stage: "cpu" });
+    return await createCpuLandmarker();
+  }
   try {
     self.postMessage({ type: "stage", stage: "gpu" });
     return await withTimeout(
@@ -64,21 +78,30 @@ async function createHandLandmarker(
   } catch (gpuError) {
     try {
       self.postMessage({ type: "stage", stage: "cpu" });
-      return await withTimeout(
-        HandLandmarker.createFromOptions(fileset, {
-          ...options,
-          baseOptions: { ...options.baseOptions, delegate: "CPU" },
-        }),
-        15000,
-        "兼容模式手势模型初始化超时",
-        (lateLandmarker) => lateLandmarker.close(),
-      );
+      return await createCpuLandmarker();
     } catch (cpuError) {
       throw new AggregateError(
         [gpuError, cpuError],
         "Unable to initialize hand tracking with GPU or CPU",
       );
     }
+  }
+}
+
+function prefersCpuDelegate() {
+  if (typeof OffscreenCanvas === "undefined") return false;
+  try {
+    const canvas = new OffscreenCanvas(1, 1);
+    const gl = canvas.getContext("webgl2");
+    if (!gl) return true;
+    const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = debugInfo
+      ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL))
+      : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|softpipe|software/i.test(renderer);
+  } catch {
+    return false;
   }
 }
 
