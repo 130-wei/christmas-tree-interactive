@@ -1,7 +1,15 @@
 export type SceneMode = "tree" | "scatter" | "galaxy";
-export type HandGesture = "open" | "fivePinch" | "fist" | "pinch" | "unknown";
+export type HandGesture =
+  "open" | "fivePinch" | "fist" | "pinch" | "gun" | "unknown";
 export type GestureInput =
-  "none" | "open" | "fivePinch" | "doubleOpen" | "pinch" | "fist" | "unknown";
+  | "none"
+  | "open"
+  | "fivePinch"
+  | "doubleOpen"
+  | "pinch"
+  | "fist"
+  | "gun"
+  | "unknown";
 export type Handedness = "Left" | "Right";
 export type ThemeName = "classic" | "ice" | "rose" | "champagne";
 

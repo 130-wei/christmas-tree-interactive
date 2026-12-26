@@ -8,7 +8,8 @@ import {
 import type { Landmark } from "../src/types";
 
 function hand(
-  shape: "open" | "fist" | "v" | "pinch" | "one" | "fivePinch" | "thumbsUp",
+  shape:
+    "open" | "fist" | "v" | "pinch" | "one" | "fivePinch" | "thumbsUp" | "gun",
 ): Landmark[] {
   const points = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.65 }));
   points[0] = { x: 0.5, y: 0.82 };
@@ -31,11 +32,11 @@ function hand(
     };
   }
   points[4] = { x: 0.28, y: 0.58 };
-  if (["fist", "v", "one", "thumbsUp"].includes(shape)) {
+  if (["fist", "v", "one", "thumbsUp", "gun"].includes(shape)) {
     const folded =
       shape === "fist" || shape === "thumbsUp"
         ? [5, 9, 13, 17]
-        : shape === "one"
+        : shape === "one" || shape === "gun"
           ? [9, 13, 17]
           : [13, 17];
     for (const base of folded) {
@@ -55,7 +56,7 @@ function hand(
     points[16] = { x: 0.54, y: 0.38 };
     points[20] = { x: 0.59, y: 0.42 };
   }
-  if (shape === "thumbsUp") points[4] = { x: 0.28, y: 0.3 };
+  if (shape === "thumbsUp" || shape === "gun") points[4] = { x: 0.28, y: 0.3 };
   return points;
 }
 
@@ -68,6 +69,7 @@ describe("hand classifier", () => {
     expect(classifyHand(hand("one")).gesture).toBe("unknown");
     expect(classifyHand(hand("fivePinch")).gesture).toBe("fivePinch");
     expect(classifyHand(hand("thumbsUp")).gesture).toBe("unknown");
+    expect(classifyHand(hand("gun")).gesture).toBe("gun");
   });
 
   it("rejects malformed landmarks", () => {
@@ -110,6 +112,10 @@ describe("hand classifier", () => {
     expect(combineHands([rightOpen, leftPinch])).toBe("pinch");
     expect(combineHands([rightPinch])).toBe("unknown");
     expect(combineHands([rightFivePinch, leftOpen])).toBe("unknown");
+    expect(combineHands([classifyHand(hand("gun"))])).toBe("gun");
+    expect(
+      combineHands([classifyHand(hand("gun")), classifyHand(hand("gun"))]),
+    ).toBe("unknown");
   });
 
   it("maps one right hand to continuous openness but never two hands", () => {

@@ -69,6 +69,19 @@ test("camera and hand model initialize without hanging", async ({
   );
   expect(tracking.backend).toBe("worker");
   expect(tracking.inferenceMs).toBeGreaterThan(0);
+  await page.evaluate(() => window.__christmas.triggerFireworks());
+  expect(
+    await page.evaluate(
+      () => window.__christmas.getFireworkState().activeShells,
+    ),
+  ).toBe(3);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => window.__christmas.getPerformanceState().detectionCount,
+      ),
+    )
+    .toBeGreaterThan(tracking.detectionCount);
   expect(consoleErrors).toEqual([]);
   expect(failedRequests).toEqual([]);
 

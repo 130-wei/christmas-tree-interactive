@@ -19,6 +19,13 @@ declare global {
       };
       getBuildId: () => string;
       getCommit: () => string;
+      triggerFireworks: () => void;
+      getFireworkState: () => {
+        activeShells: number;
+        activeParticles: number;
+        volleys: number;
+        lastTriggeredAt: number;
+      };
       getPerformanceState: () => {
         fps: number;
         backend: "off" | "worker";
@@ -105,6 +112,32 @@ test("renders the particle tree and only the requested scene controls", async ({
   );
   await page.locator('[data-mode="tree"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
+});
+
+test("gun fireworks create a cinematic volley and clean up every shell", async ({
+  page,
+}, testInfo) => {
+  await page.evaluate(() => window.__christmas.triggerFireworks());
+  const initial = await page.evaluate(() =>
+    window.__christmas.getFireworkState(),
+  );
+  expect(initial.activeShells).toBe(3);
+  expect(initial.activeParticles).toBeGreaterThan(3000);
+  expect(initial.lastTriggeredAt).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__christmas.getMode())).toBe("tree");
+  await page.waitForTimeout(550);
+  await testInfo.attach("gun-fireworks", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => window.__christmas.getFireworkState().activeShells),
+      { timeout: 10000 },
+    )
+    .toBe(0);
+  expect(await page.evaluate(() => window.__christmas.getPhotoCount())).toBe(7);
 });
 
 test("photo viewer follows thumbnail order and supports previous and next", async ({
@@ -250,6 +283,18 @@ test("mobile layout keeps controls usable and local model assets available", asy
     body: await page.screenshot(),
     contentType: "image/png",
   });
+  await page.evaluate(() => window.__christmas.triggerFireworks());
+  await page.waitForTimeout(100);
+  await testInfo.attach("mobile-fireworks", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+  const mobileFireworks = await page.evaluate(() =>
+    window.__christmas.getFireworkState(),
+  );
+  expect(mobileFireworks.activeShells).toBe(3);
+  expect(mobileFireworks.activeParticles).toBeGreaterThan(1000);
+  expect(mobileFireworks.activeParticles).toBeLessThan(1600);
   await page.locator("#explore-button").click();
   await page.locator('[data-mode="galaxy"]').click();
   expect(await page.evaluate(() => window.__christmas.getMode())).toBe(

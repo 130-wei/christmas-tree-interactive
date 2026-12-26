@@ -77,6 +77,8 @@ export function classifyHand(landmarks: Landmark[]): HandReading {
   const thumbRaised =
     distance(landmarks[4], wrist) / handSize > 1.9 &&
     distance(landmarks[4], landmarks[9]) / handSize > 1.1;
+  const gun =
+    index && !middle && !ring && !pinky && thumbRaised && pinchGap > 0.72;
 
   let gesture: HandGesture = "unknown";
   let confidence = 0.55;
@@ -97,6 +99,9 @@ export function classifyHand(landmarks: Landmark[]): HandReading {
   } else if (extendedCount === 4 && pinchGap > 0.65) {
     gesture = "open";
     confidence = Math.min(0.98, 0.82 + pinchGap * 0.08);
+  } else if (gun) {
+    gesture = "gun";
+    confidence = 0.93;
   } else if (extendedCount === 0 && compact === 4 && !thumbRaised) {
     gesture = "fist";
     confidence = 0.88;
@@ -120,6 +125,7 @@ export function combineHands(readings: HandReading[]): GestureInput {
     )
   )
     return "pinch";
+  if (readings.length === 1 && readings[0].gesture === "gun") return "gun";
   if (
     readings.length === 1 &&
     readings.some(

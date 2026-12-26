@@ -51,4 +51,14 @@ describe("gesture state machine", () => {
     machine.update("fist", 1960);
     expect(machine.update("fist", 2000)).toBe("fist");
   });
+
+  it("requires a settled gun pose and emits only once while held", () => {
+    const machine = new GestureStateMachine();
+    expect(machine.update("gun", 100)).toBeNull();
+    expect(machine.update("gun", 140)).toBeNull();
+    expect(machine.update("gun", 180)).toBeNull();
+    expect(machine.update("gun", 220)).toBe("gun");
+    expect(machine.update("gun", 260)).toBeNull();
+    expect(machine.update("gun", 1000)).toBeNull();
+  });
 });

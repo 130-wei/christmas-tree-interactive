@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { APP_CONFIG } from "../config";
 import type { PhotoItem, SceneMode, ThemeName } from "../types";
 import { createRealisticTree, type RealisticTree } from "./realisticTree";
+import { FireworksEffect } from "./FireworksEffect";
 import { createGlowTexture, createOrbTexture } from "./textures";
 
 function randomGenerator(seed = 20261225) {
@@ -30,6 +31,7 @@ export class ChristmasScene {
   private camera = new THREE.PerspectiveCamera(39, 1, 0.1, 120);
   private root = new THREE.Group();
   private realisticTree: RealisticTree;
+  private fireworks: FireworksEffect;
   private particleGeometry = new THREE.BufferGeometry();
   private particleMaterial: THREE.ShaderMaterial;
   private particleCount: number;
@@ -123,6 +125,11 @@ export class ChristmasScene {
     this.realisticTree = createRealisticTree(mobile);
     this.root.add(this.realisticTree.group);
     this.addCinematicLights();
+    this.fireworks = new FireworksEffect(
+      this.scene,
+      mobile,
+      this.basePixelRatio,
+    );
 
     const sizes = new Float32Array(this.particleCount);
     for (let index = 0; index < this.particleCount; index++)
@@ -486,6 +493,14 @@ export class ChristmasScene {
     };
   }
 
+  triggerFireworks() {
+    this.fireworks.trigger(this.root.position.x);
+  }
+
+  getFireworkState() {
+    return this.fireworks.getState();
+  }
+
   rotate(deltaX: number, deltaY: number) {
     this.root.rotation.y += deltaX * 0.005;
     this.root.rotation.x = THREE.MathUtils.clamp(
@@ -531,6 +546,7 @@ export class ChristmasScene {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.particleMaterial.uniforms.uPixelRatio.value = ratio;
+    this.fireworks.setPixelRatio(ratio);
     this.resize();
   }
 
@@ -609,6 +625,7 @@ export class ChristmasScene {
     }
     snowPositions.needsUpdate = true;
     this.atmosphere.rotation.y = elapsed * 0.002;
+    this.fireworks.update(elapsed);
     this.composer.render();
   }
 
@@ -618,6 +635,7 @@ export class ChristmasScene {
     this.particleGeometry.dispose();
     this.particleMaterial.dispose();
     this.realisticTree.dispose();
+    this.fireworks.dispose();
     this.photoSprites.forEach((sprite) => {
       sprite.material.map?.dispose();
       sprite.material.dispose();

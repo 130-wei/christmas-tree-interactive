@@ -147,7 +147,7 @@ function setMode(nextMode: SceneMode, synchronizeScene = true) {
       button.setAttribute("aria-pressed", String(selected));
     });
   const hints: Record<SceneMode, string> = {
-    tree: "右手张掌进入星光云 · 五指张合缩放，握拳返回",
+    tree: "张掌星云 · 开枪烟花 · 握拳返回",
     scatter: "双掌靠近聚成树，拉开展开星光云",
     galaxy: "右手掌心平移 · 五指捏合缩小、张开放大",
   };
@@ -225,6 +225,10 @@ function handleGesture(gesture: GestureInput) {
     setMode("tree");
     scene.setCloudPointer(0, 0);
   } else if (gesture === "pinch") openNextPhoto();
+  else if (gesture === "gun") {
+    scene.triggerFireworks();
+    showToast("烟火为你绽放", 1800);
+  }
 }
 
 async function startCamera() {
@@ -274,7 +278,7 @@ async function startCamera() {
     cameraActive = true;
     cameraConnectionLabel.textContent = "手势已连接";
     cameraStatus.textContent = "将手掌放在画面中央，短暂离镜不会退出";
-    showToast("右手张掌进入星云，五指张合缩放；握拳 1 秒返回");
+    showToast("张掌星云、开枪烟花；握拳 1 秒返回圣诞树");
   } catch (error) {
     nextTracker?.stop();
     if (requestId !== cameraRequestId) return;
@@ -665,6 +669,8 @@ Object.assign(window, {
       );
     },
     setCloudScale: (value: number) => scene.setCloudScale(value),
+    triggerFireworks: () => scene.triggerFireworks(),
+    getFireworkState: () => scene.getFireworkState(),
     getBuildId: () => APP_CONFIG.buildId,
     getCommit: () => APP_CONFIG.commit,
     getFps: () => fps,

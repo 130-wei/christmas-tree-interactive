@@ -26,6 +26,7 @@ export const APP_CONFIG = {
       doubleOpen: 3,
       pinch: 3,
       fist: 3,
+      gun: 3,
     },
     requiredMs: {
       open: 0,
@@ -33,6 +34,7 @@ export const APP_CONFIG = {
       doubleOpen: 0,
       pinch: 0,
       fist: 1000,
+      gun: 120,
     },
     cooldownMs: 750,
     lostGraceMs: 1300,
@@ -124,4 +126,5 @@ export const MODE_GESTURE_LABELS = {
   doubleOpen: "双手张掌",
   pinch: "左手捏合 · 展示照片",
   fist: "握拳 · 保持 1 秒返回圣诞树",
+  gun: "单手开枪 · 烟花绽放",
 } as const;
