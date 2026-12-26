@@ -67,7 +67,7 @@ export function createFireworkGeometry(
     const speed = range(2.5, 4.15);
     const curl = range(-0.075, 0.075);
     const drag = range(1.22, 1.58);
-    const gravity = range(0.34, 0.62);
+    const gravity = range(0.18, 0.34);
     const body = palette[arm % palette.length];
     const accent = palette[(arm + 1) % palette.length];
     for (let step = 0; step < trailSteps; step++) {
@@ -122,7 +122,7 @@ export function createFireworkGeometry(
         range(0.18, 0.4) + step * 0.035,
         range(1.35, 2.35),
         1.5,
-        0.28,
+        0.16,
         range(3.2, 7.2),
         step === 0 ? 3 : 0,
         palette[(arm + 1) % palette.length],
@@ -142,7 +142,7 @@ export function createFireworkGeometry(
       range(0, 0.2),
       range(0.65, 1.65),
       1.8,
-      0.18,
+      0.1,
       range(5, 12),
       index % 9 === 0 ? 1 : 0,
       palette[index % palette.length],
@@ -272,7 +272,7 @@ export class FireworksEffect {
       {
         x: originX,
         y: top,
-        z: -1.6,
+        z: 1.2,
         delay: 0,
         scale,
         colors: ["#fff3cf", "#ffc875", "#fff9e9"],
@@ -280,7 +280,7 @@ export class FireworksEffect {
       {
         x: originX - spread,
         y: top - 0.85,
-        z: -2.8,
+        z: 0.8,
         delay: 0.28,
         scale: scale * 0.78,
         colors: ["#ffd2df", "#ff91b6", "#fff0d6"],
@@ -288,7 +288,7 @@ export class FireworksEffect {
       {
         x: originX + spread,
         y: top - 0.65,
-        z: -3.1,
+        z: 1,
         delay: 0.56,
         scale: scale * 0.84,
         colors: ["#d9efff", "#8fc8ff", "#fff7db"],
