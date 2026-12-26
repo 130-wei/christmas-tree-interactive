@@ -51,11 +51,9 @@ function createWorkerHarness() {
 describe("classic hand worker", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("loads the local library and falls back from GPU to CPU", async () => {
+  it("loads the local library and starts the CPU worker directly", async () => {
     const worker = createWorkerHarness();
-    worker.createFromOptions
-      .mockRejectedValueOnce(new Error("GPU unavailable"))
-      .mockResolvedValueOnce({ close: vi.fn() });
+    worker.createFromOptions.mockResolvedValueOnce({ close: vi.fn() });
 
     worker.emit({
       type: "init",
@@ -72,25 +70,23 @@ describe("classic hand worker", () => {
     expect(worker.context.importScripts).toHaveBeenCalledWith(
       "http://localhost/mediapipe/vision_bundle.js",
     );
-    expect(worker.createFromOptions).toHaveBeenCalledTimes(2);
-    expect(
-      worker.createFromOptions.mock.calls.map(
-        ([, options]) => options.baseOptions.delegate,
-      ),
-    ).toEqual(["GPU", "CPU"]);
+    expect(worker.createFromOptions).toHaveBeenCalledTimes(1);
+    expect(worker.createFromOptions.mock.calls[0][1].baseOptions.delegate).toBe(
+      "CPU",
+    );
     expect(
       worker.posted
         .filter((message) => message.type === "stage")
         .map((message) => message.stage),
-    ).toEqual(["gpu", "cpu"]);
+    ).toEqual(["cpu"]);
   });
 
-  it("switches to CPU when GPU initialization exceeds its deadline", async () => {
+  it("reports a clear error when CPU initialization exceeds its deadline", async () => {
     vi.useFakeTimers();
     const worker = createWorkerHarness();
-    worker.createFromOptions
-      .mockImplementationOnce(() => new Promise(() => {}))
-      .mockResolvedValueOnce({ close: vi.fn() });
+    worker.createFromOptions.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
 
     worker.emit({
       type: "init",
@@ -98,19 +94,22 @@ describe("classic hand worker", () => {
       wasmBasePath: "/mediapipe/wasm",
       visionBundlePath: "/mediapipe/vision_bundle.js",
     });
-    await vi.advanceTimersByTimeAsync(12000);
+    await vi.advanceTimersByTimeAsync(30000);
     await vi.waitFor(() =>
-      expect(worker.posted.some((message) => message.type === "ready")).toBe(
-        true,
-      ),
+      expect(
+        worker.posted.some((message) => message.type === "initError"),
+      ).toBe(true),
     );
 
-    expect(worker.createFromOptions).toHaveBeenCalledTimes(2);
+    expect(worker.createFromOptions).toHaveBeenCalledTimes(1);
     expect(
       worker.posted
         .filter((message) => message.type === "stage")
         .map((message) => message.stage),
-    ).toEqual(["gpu", "cpu"]);
+    ).toEqual(["cpu"]);
+    expect(worker.posted.at(-1)).toMatchObject({
+      message: expect.stringContaining("手势模型初始化超时"),
+    });
   });
 
   it("uses CPU directly on software WebGL renderers", async () => {

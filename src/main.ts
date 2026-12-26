@@ -261,7 +261,7 @@ async function startCamera() {
       video: "摄像头已连接，正在显示画面…",
       runtime: "正在下载手势模型与组件，请稍候…",
       gpu: "正在初始化手势模型，首次需要一点时间…",
-      cpu: "正在尝试兼容模式，请稍候…",
+      cpu: "正在快速初始化手势模型，首次请稍候…",
       ready: "手势已就绪",
     };
     await nextTracker.start((stage) => {
