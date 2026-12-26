@@ -118,7 +118,7 @@ describe("hand tracker worker lifecycle", () => {
     await assertion;
   });
 
-  it("allows local fallback downloads after the fast mirror timeout", async () => {
+  it("allows slow asset downloads without serial mirror fallbacks", async () => {
     vi.useFakeTimers();
     mocks.fetch.mockImplementation(
       () =>
@@ -168,6 +168,27 @@ describe("hand tracker worker lifecycle", () => {
         String(url).startsWith("/models/hand_landmarker.task"),
       ),
     ).toBe(true);
+    tracker.stop();
+  });
+
+  it("cancels slower downloads after the first complete source wins", async () => {
+    const remoteSignals: AbortSignal[] = [];
+    mocks.fetch.mockImplementation(async (url, options) => {
+      if (!String(url).startsWith("/")) {
+        remoteSignals.push(options.signal);
+        return new Promise(() => {});
+      }
+      return {
+        ok: true,
+        arrayBuffer: async () => new ArrayBuffer(8),
+      };
+    });
+    const { tracker } = createTracker();
+
+    await tracker.start();
+
+    expect(remoteSignals.length).toBeGreaterThan(0);
+    expect(remoteSignals.every((signal) => signal.aborted)).toBe(true);
     tracker.stop();
   });
 

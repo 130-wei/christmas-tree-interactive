@@ -35,11 +35,8 @@ import { ChristmasScene } from "./scene/ChristmasScene";
 import { createPlaceholderPhotos } from "./scene/textures";
 import { AudioManager } from "./audio/AudioManager";
 import type { GestureInput, PhotoItem, SceneMode, ThemeName } from "./types";
-import type {
-  HandDetection,
-  HandTracker,
-  HandTrackerStage,
-} from "./input/handTracker";
+import { HandTracker } from "./input/handTracker";
+import type { HandDetection, HandTrackerStage } from "./input/handTracker";
 
 const iconSet = {
   Sparkles,
@@ -249,8 +246,7 @@ async function startCamera() {
   gestureBadge.textContent = "正在加载";
   let nextTracker: HandTracker | null = null;
   try {
-    const { HandTracker: Tracker } = await import("./input/handTracker");
-    nextTracker = new Tracker(
+    nextTracker = new HandTracker(
       element<HTMLVideoElement>("camera-video"),
       element<HTMLCanvasElement>("landmark-canvas"),
       handleCameraRuntimeError,

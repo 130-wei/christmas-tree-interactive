@@ -44,37 +44,58 @@ export type HandTrackerStage =
   "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
 
 const START_TIMEOUT_MS = 180000;
-const FAST_ASSET_TIMEOUT_MS = 30000;
 const assetUrl = (path: string) => {
   const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
   url.searchParams.set("v", APP_CONFIG.commit);
   return url.href;
 };
 
-async function fetchAssetBuffer(primaryUrl: string, fallbackUrl: string) {
-  const fetchBuffer = async (url: string) => {
-    const response = await fetch(url, { cache: "force-cache" });
-    if (!response.ok)
-      throw new Error(`手势资源下载失败（HTTP ${response.status}）`);
-    return response.arrayBuffer();
-  };
-  try {
-    const buffer = await withTimeout(
-      fetchBuffer(primaryUrl),
-      FAST_ASSET_TIMEOUT_MS,
-      "快速手势资源通道响应超时",
-    );
-    return { buffer, usedFallback: false };
-  } catch (primaryError) {
-    try {
-      return { buffer: await fetchBuffer(fallbackUrl), usedFallback: true };
-    } catch (fallbackError) {
-      throw new AggregateError(
-        [primaryError, fallbackError],
-        "手势模型与组件下载失败",
+async function fetchAssetBuffer(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { cache: "force-cache", signal });
+  if (!response.ok)
+    throw new Error(`手势资源下载失败（HTTP ${response.status}）`);
+  return response.arrayBuffer();
+}
+
+async function raceAssetSources<T>(
+  sources: ((signal: AbortSignal) => Promise<T>)[],
+) {
+  const controllers = sources.map(() => new AbortController());
+  return new Promise<T>((resolve, reject) => {
+    let pending = sources.length;
+    let settled = false;
+    const errors: unknown[] = [];
+    sources.forEach((source, index) => {
+      source(controllers[index].signal).then(
+        (value) => {
+          if (settled) return;
+          settled = true;
+          controllers.forEach((controller, otherIndex) => {
+            if (otherIndex !== index) controller.abort();
+          });
+          resolve(value);
+        },
+        (error) => {
+          errors[index] = error;
+          pending -= 1;
+          if (!settled && pending === 0) {
+            settled = true;
+            reject(new AggregateError(errors, "手势模型与组件下载失败"));
+          }
+        },
       );
-    }
-  }
+    });
+  });
+}
+
+function fetchWasmFileset(basePath: string) {
+  return async (signal: AbortSignal) => {
+    const [buffer] = await Promise.all([
+      fetchAssetBuffer(`${basePath}/vision_wasm_internal.wasm`, signal),
+      fetchAssetBuffer(`${basePath}/vision_wasm_internal.js`, signal),
+    ]);
+    return { basePath, buffer };
+  };
 }
 
 type WorkerMessage =
@@ -157,18 +178,14 @@ export class HandTracker {
       this.canvas.height = this.video.videoHeight || 720;
 
       onStage("runtime");
-      const modelPromise = fetchAssetBuffer(
-        APP_CONFIG.gestures.modelAssetPath,
-        APP_CONFIG.gestures.modelAssetFallbackPath,
-      ).then(({ buffer }) => new Uint8Array(buffer));
-      const wasmPrefetch = fetchAssetBuffer(
-        `${APP_CONFIG.gestures.wasmBasePath}/vision_wasm_internal.wasm`,
-        `${APP_CONFIG.gestures.wasmFallbackBasePath}/vision_wasm_internal.wasm`,
-      ).then(({ usedFallback }) =>
-        usedFallback
-          ? APP_CONFIG.gestures.wasmFallbackBasePath
-          : APP_CONFIG.gestures.wasmBasePath,
-      );
+      const modelPromise = raceAssetSources(
+        APP_CONFIG.gestures.modelAssetPaths.map(
+          (url) => (signal: AbortSignal) => fetchAssetBuffer(url, signal),
+        ),
+      ).then((buffer) => new Uint8Array(buffer));
+      const wasmPrefetch = raceAssetSources(
+        APP_CONFIG.gestures.wasmBasePaths.map(fetchWasmFileset),
+      ).then(({ basePath }) => basePath);
       const [modelAssetBuffer, wasmBasePath] = await withTimeout(
         Promise.all([modelPromise, wasmPrefetch]),
         Math.min(150000, timeLeft()),

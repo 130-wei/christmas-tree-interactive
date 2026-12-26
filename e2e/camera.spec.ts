@@ -31,9 +31,14 @@ test("camera and hand model initialize without hanging", async ({
       consoleErrors.push(message.text());
   });
   page.on("requestfailed", (request) => {
-    failedRequests.push(
-      `${request.url()} ${request.failure()?.errorText ?? "failed"}`,
-    );
+    const errorText = request.failure()?.errorText ?? "failed";
+    // The winning asset source deliberately aborts its slower racing sources.
+    if (
+      errorText === "net::ERR_ABORTED" &&
+      /hand_landmarker|vision_wasm_internal/.test(request.url())
+    )
+      return;
+    failedRequests.push(`${request.url()} ${errorText}`);
   });
 
   await page.goto(process.env.CHRISTMAS_TEST_URL ?? "/?debug=1", {
