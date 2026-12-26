@@ -118,7 +118,7 @@ describe("hand tracker worker lifecycle", () => {
     await assertion;
   });
 
-  it("allows slow model downloads beyond the previous 35 second budget", async () => {
+  it("allows local fallback downloads after the fast mirror timeout", async () => {
     vi.useFakeTimers();
     mocks.fetch.mockImplementation(
       () =>
@@ -135,7 +135,7 @@ describe("hand tracker worker lifecycle", () => {
     const stages: string[] = [];
 
     const starting = tracker.start((stage) => stages.push(stage));
-    await vi.advanceTimersByTimeAsync(40000);
+    await vi.advanceTimersByTimeAsync(80000);
     await starting;
 
     expect(stages).toContain("ready");
@@ -143,6 +143,32 @@ describe("hand tracker worker lifecycle", () => {
     tracker.stop();
     expect(mocks.workerTerminate).toHaveBeenCalledOnce();
     expect(mocks.stopTrack).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to local model assets when fast mirrors fail", async () => {
+    mocks.fetch.mockImplementation(async (url) => {
+      const local = String(url).startsWith("/");
+      return {
+        ok: local,
+        arrayBuffer: async () => new ArrayBuffer(8),
+      };
+    });
+    const { tracker } = createTracker();
+
+    await tracker.start();
+
+    const init = mocks.workerPost.mock.calls.find(
+      ([message]) => message.type === "init",
+    )?.[0];
+    expect(init).toMatchObject({
+      wasmBasePath: "http://localhost/mediapipe/wasm",
+    });
+    expect(
+      mocks.fetch.mock.calls.some(([url]) =>
+        String(url).startsWith("/models/hand_landmarker.task"),
+      ),
+    ).toBe(true);
+    tracker.stop();
   });
 
   it("keeps inference off the synchronous path and only captures one frame at a time", async () => {

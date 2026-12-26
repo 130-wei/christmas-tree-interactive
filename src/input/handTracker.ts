@@ -43,12 +43,39 @@ export interface HandDetection {
 export type HandTrackerStage =
   "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
 
-const START_TIMEOUT_MS = 120000;
+const START_TIMEOUT_MS = 180000;
+const FAST_ASSET_TIMEOUT_MS = 30000;
 const assetUrl = (path: string) => {
   const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
   url.searchParams.set("v", APP_CONFIG.commit);
   return url.href;
 };
+
+async function fetchAssetBuffer(primaryUrl: string, fallbackUrl: string) {
+  const fetchBuffer = async (url: string) => {
+    const response = await fetch(url, { cache: "force-cache" });
+    if (!response.ok)
+      throw new Error(`手势资源下载失败（HTTP ${response.status}）`);
+    return response.arrayBuffer();
+  };
+  try {
+    const buffer = await withTimeout(
+      fetchBuffer(primaryUrl),
+      FAST_ASSET_TIMEOUT_MS,
+      "快速手势资源通道响应超时",
+    );
+    return { buffer, usedFallback: false };
+  } catch (primaryError) {
+    try {
+      return { buffer: await fetchBuffer(fallbackUrl), usedFallback: true };
+    } catch (fallbackError) {
+      throw new AggregateError(
+        [primaryError, fallbackError],
+        "手势模型与组件下载失败",
+      );
+    }
+  }
+}
 
 type WorkerMessage =
   | { type: "stage"; stage: "gpu" | "cpu" }
@@ -130,24 +157,21 @@ export class HandTracker {
       this.canvas.height = this.video.videoHeight || 720;
 
       onStage("runtime");
-      const modelPromise = fetch(APP_CONFIG.gestures.modelAssetPath, {
-        cache: "force-cache",
-      }).then(async (response) => {
-        if (!response.ok)
-          throw new Error(`手势模型下载失败（HTTP ${response.status}）`);
-        return new Uint8Array(await response.arrayBuffer());
-      });
-      const wasmPrefetch = fetch(
+      const modelPromise = fetchAssetBuffer(
+        APP_CONFIG.gestures.modelAssetPath,
+        APP_CONFIG.gestures.modelAssetFallbackPath,
+      ).then(({ buffer }) => new Uint8Array(buffer));
+      const wasmPrefetch = fetchAssetBuffer(
         `${APP_CONFIG.gestures.wasmBasePath}/vision_wasm_internal.wasm`,
-        { cache: "force-cache" },
-      ).then(async (response) => {
-        if (!response.ok)
-          throw new Error(`手势组件下载失败（HTTP ${response.status}）`);
-        await response.arrayBuffer();
-      });
-      const [modelAssetBuffer] = await withTimeout(
+        `${APP_CONFIG.gestures.wasmFallbackBasePath}/vision_wasm_internal.wasm`,
+      ).then(({ usedFallback }) =>
+        usedFallback
+          ? APP_CONFIG.gestures.wasmFallbackBasePath
+          : APP_CONFIG.gestures.wasmBasePath,
+      );
+      const [modelAssetBuffer, wasmBasePath] = await withTimeout(
         Promise.all([modelPromise, wasmPrefetch]),
-        Math.min(90000, timeLeft()),
+        Math.min(150000, timeLeft()),
         "手势模型与组件下载超时",
       );
       assertCurrent();
@@ -161,6 +185,7 @@ export class HandTracker {
       await this.initializeWorker(
         worker,
         modelAssetBuffer,
+        wasmBasePath,
         onStage,
         Math.min(45000, timeLeft()),
       );
@@ -178,6 +203,7 @@ export class HandTracker {
   private initializeWorker(
     worker: Worker,
     modelAssetBuffer: Uint8Array,
+    wasmBasePath: string,
     onStage: (stage: HandTrackerStage) => void,
     timeoutMs: number,
   ) {
@@ -218,7 +244,7 @@ export class HandTracker {
           type: "init",
           modelAssetBuffer,
           wasmBasePath: new URL(
-            APP_CONFIG.gestures.wasmBasePath,
+            wasmBasePath,
             globalThis.location?.href ?? "http://localhost/",
           ).href,
           visionBundlePath: assetUrl(APP_CONFIG.gestures.visionBundlePath),
