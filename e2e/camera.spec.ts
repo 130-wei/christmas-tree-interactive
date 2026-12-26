@@ -15,6 +15,8 @@ test.use({
 test("camera and hand model initialize without hanging", async ({
   page,
 }, testInfo) => {
+  // Linux CI uses software WebGL; retain every assertion with a realistic total budget.
+  test.setTimeout(90_000);
   const consoleErrors: string[] = [];
   const failedRequests: string[] = [];
   page.on("pageerror", (error) => consoleErrors.push(error.message));
