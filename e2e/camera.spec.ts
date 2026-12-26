@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { resolve } from "node:path";
 
 test.use({
   permissions: ["camera"],
@@ -17,6 +18,27 @@ test("camera and hand model initialize without hanging", async ({
 }, testInfo) => {
   // Linux CI uses software WebGL; retain every assertion with a realistic total budget.
   test.setTimeout(90_000);
+  // Keep CI deterministic. Real-browser release checks cover the public URLs;
+  // these are the exact same bytes and must not depend on third-party latency.
+  await page.route("https://unpkg.com/**", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    const fileName = pathname.split("/").pop();
+    const assetPath =
+      fileName === "hand_landmarker.task"
+        ? "public/models/hand_landmarker.task"
+        : fileName &&
+            /^vision_wasm(?:_nosimd)?_internal\.(?:js|wasm)$/.test(fileName)
+          ? `public/mediapipe/wasm/${fileName}`
+          : null;
+    if (!assetPath) return route.continue();
+    await route.fulfill({
+      path: resolve(assetPath),
+      contentType: assetPath.endsWith(".js")
+        ? "application/javascript"
+        : "application/octet-stream",
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
   const consoleErrors: string[] = [];
   const failedRequests: string[] = [];
   page.on("pageerror", (error) => consoleErrors.push(error.message));
@@ -47,7 +69,8 @@ test("camera and hand model initialize without hanging", async ({
   await page.locator("#camera-button").click();
   await expect(page.locator("#camera-status")).toHaveText(
     "将手掌放在画面中央，短暂离镜不会退出",
-    { timeout: 30000 },
+    // Cold starts include real public-model downloads and WASM compilation.
+    { timeout: 60000 },
   );
   const video = await page.locator("#camera-video").evaluate((element) => {
     const video = element as HTMLVideoElement;

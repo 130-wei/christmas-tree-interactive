@@ -118,7 +118,7 @@ describe("hand tracker worker lifecycle", () => {
     await assertion;
   });
 
-  it("allows slow asset downloads without serial mirror fallbacks", async () => {
+  it("allows slow primary downloads without starting a competing fallback", async () => {
     vi.useFakeTimers();
     mocks.fetch.mockImplementation(
       () =>
@@ -139,6 +139,9 @@ describe("hand tracker worker lifecycle", () => {
     await starting;
 
     expect(stages).toContain("ready");
+    expect(
+      mocks.fetch.mock.calls.every(([url]) => !String(url).startsWith("/")),
+    ).toBe(true);
     expect(MockWorker.instances).toHaveLength(1);
     tracker.stop();
     expect(mocks.workerTerminate).toHaveBeenCalledOnce();
@@ -167,27 +170,6 @@ describe("hand tracker worker lifecycle", () => {
         String(url).startsWith("/models/hand_landmarker.task"),
       ),
     ).toBe(true);
-    tracker.stop();
-  });
-
-  it("cancels slower downloads after the first complete source wins", async () => {
-    const remoteSignals: AbortSignal[] = [];
-    mocks.fetch.mockImplementation(async (url, options) => {
-      if (!String(url).startsWith("/")) {
-        remoteSignals.push(options.signal);
-        return new Promise(() => {});
-      }
-      return {
-        ok: true,
-        arrayBuffer: async () => new ArrayBuffer(8),
-      };
-    });
-    const { tracker } = createTracker();
-
-    await tracker.start();
-
-    expect(remoteSignals.length).toBeGreaterThan(0);
-    expect(remoteSignals.every((signal) => signal.aborted)).toBe(true);
     tracker.stop();
   });
 

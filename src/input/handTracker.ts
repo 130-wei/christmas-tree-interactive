@@ -58,52 +58,38 @@ const assetUrl = (path: string) => {
   return url.href;
 };
 
-async function fetchAssetBuffer(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { cache: "force-cache", signal });
+async function fetchAssetBuffer(url: string) {
+  const response = await fetch(url, { cache: "force-cache" });
   if (!response.ok)
     throw new Error(`手势资源下载失败（HTTP ${response.status}）`);
   return response.arrayBuffer();
 }
 
-async function raceAssetSources<T>(
-  sources: ((signal: AbortSignal) => Promise<T>)[],
+async function fetchWithFallback<T>(
+  load: (url: string) => Promise<T>,
+  primaryUrl: string,
+  fallbackUrl: string,
 ) {
-  const controllers = sources.map(() => new AbortController());
-  return new Promise<T>((resolve, reject) => {
-    let pending = sources.length;
-    let settled = false;
-    const errors: unknown[] = [];
-    sources.forEach((source, index) => {
-      source(controllers[index].signal).then(
-        (value) => {
-          if (settled) return;
-          settled = true;
-          controllers.forEach((controller, otherIndex) => {
-            if (otherIndex !== index) controller.abort();
-          });
-          resolve(value);
-        },
-        (error) => {
-          errors[index] = error;
-          pending -= 1;
-          if (!settled && pending === 0) {
-            settled = true;
-            reject(new AggregateError(errors, "手势模型与组件下载失败"));
-          }
-        },
+  try {
+    return await load(primaryUrl);
+  } catch (primaryError) {
+    try {
+      return await load(fallbackUrl);
+    } catch (fallbackError) {
+      throw new AggregateError(
+        [primaryError, fallbackError],
+        "手势模型与组件下载失败",
       );
-    });
-  });
+    }
+  }
 }
 
-function fetchWasmFileset(basePath: string) {
-  return async (signal: AbortSignal) => {
-    const [binaryBuffer, loaderBuffer] = await Promise.all([
-      fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.wasm`, signal),
-      fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.js`, signal),
-    ]);
-    return { binaryBuffer, loaderBuffer };
-  };
+async function fetchWasmFileset(basePath: string) {
+  const [binaryBuffer, loaderBuffer] = await Promise.all([
+    fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.wasm`),
+    fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.js`),
+  ]);
+  return { binaryBuffer, loaderBuffer };
 }
 
 type WorkerMessage =
@@ -186,13 +172,15 @@ export class HandTracker {
       this.canvas.height = this.video.videoHeight || 720;
 
       onStage("runtime");
-      const modelPromise = raceAssetSources(
-        APP_CONFIG.gestures.modelAssetPaths.map(
-          (url) => (signal: AbortSignal) => fetchAssetBuffer(url, signal),
-        ),
+      const modelPromise = fetchWithFallback(
+        fetchAssetBuffer,
+        APP_CONFIG.gestures.modelAssetPath,
+        APP_CONFIG.gestures.modelAssetFallbackPath,
       ).then((buffer) => new Uint8Array(buffer));
-      const wasmPrefetch = raceAssetSources(
-        APP_CONFIG.gestures.wasmBasePaths.map(fetchWasmFileset),
+      const wasmPrefetch = fetchWithFallback(
+        fetchWasmFileset,
+        APP_CONFIG.gestures.wasmBasePath,
+        APP_CONFIG.gestures.wasmFallbackBasePath,
       );
       const [modelAssetBuffer, wasmFileset] = await withTimeout(
         Promise.all([modelPromise, wasmPrefetch]),

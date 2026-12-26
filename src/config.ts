@@ -16,16 +16,11 @@ export const APP_CONFIG = {
     maxDistance: 30,
   },
   gestures: {
-    modelAssetPaths: [
-      "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-      `https://cdn.jsdelivr.net/gh/130-wei/christmas-tree-interactive@${__APP_COMMIT__}/public/models/hand_landmarker.task`,
-      `${import.meta.env.BASE_URL}models/hand_landmarker.task`,
-    ],
-    wasmBasePaths: [
-      "https://unpkg.com/@mediapipe/tasks-vision@0.10.35/wasm",
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm",
-      `${import.meta.env.BASE_URL}mediapipe/wasm`,
-    ],
+    modelAssetPath:
+      "https://unpkg.com/ptmaker-vision-models@1.1.0/hand_landmarker.task",
+    modelAssetFallbackPath: `${import.meta.env.BASE_URL}models/hand_landmarker.task`,
+    wasmBasePath: "https://unpkg.com/@mediapipe/tasks-vision@0.10.35/wasm",
+    wasmFallbackBasePath: `${import.meta.env.BASE_URL}mediapipe/wasm`,
     workerPath: `${import.meta.env.BASE_URL}mediapipe/hand-worker.js`,
     visionBundlePath: `${import.meta.env.BASE_URL}mediapipe/vision_bundle.js`,
     requiredFrames: {
