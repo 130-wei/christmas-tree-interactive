@@ -160,9 +160,8 @@ describe("hand tracker worker lifecycle", () => {
     const init = mocks.workerPost.mock.calls.find(
       ([message]) => message.type === "init",
     )?.[0];
-    expect(init).toMatchObject({
-      wasmBasePath: "http://localhost/mediapipe/wasm",
-    });
+    expect(init.wasmBinaryBuffer).toBeInstanceOf(ArrayBuffer);
+    expect(init.wasmLoaderBuffer).toBeInstanceOf(ArrayBuffer);
     expect(
       mocks.fetch.mock.calls.some(([url]) =>
         String(url).startsWith("/models/hand_landmarker.task"),

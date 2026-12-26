@@ -10,11 +10,16 @@ const workerSource = readFileSync(
 
 function createWorkerHarness() {
   const createFromOptions = vi.fn();
-  const forVisionTasks = vi.fn().mockResolvedValue({});
   const listeners = new Map<string, (event: { data: unknown }) => void>();
   const posted: { type: string; [key: string]: unknown }[] = [];
+  let objectUrlId = 0;
   const context = {
     exports: {},
+    Blob,
+    URL: {
+      createObjectURL: vi.fn(() => `blob:hand-worker-${++objectUrlId}`),
+      revokeObjectURL: vi.fn(),
+    },
     performance: { now: vi.fn(() => 0) },
     setTimeout,
     clearTimeout,
@@ -25,7 +30,6 @@ function createWorkerHarness() {
     postMessage: (message: { type: string }) => posted.push(message),
     importScripts: vi.fn(() => {
       context.exports = {
-        FilesetResolver: { forVisionTasks },
         HandLandmarker: { createFromOptions },
       };
     }),
@@ -39,7 +43,6 @@ function createWorkerHarness() {
   vm.runInContext(workerSource, vmContext);
   return {
     createFromOptions,
-    forVisionTasks,
     posted,
     context,
     emit(data: unknown) {
@@ -58,7 +61,8 @@ describe("classic hand worker", () => {
     worker.emit({
       type: "init",
       modelAssetBuffer: new Uint8Array(8),
-      wasmBasePath: "http://localhost/mediapipe/wasm",
+      wasmBinaryBuffer: new ArrayBuffer(8),
+      wasmLoaderBuffer: new ArrayBuffer(8),
       visionBundlePath: "http://localhost/mediapipe/vision_bundle.js",
     });
     await vi.waitFor(() =>
@@ -71,6 +75,10 @@ describe("classic hand worker", () => {
       "http://localhost/mediapipe/vision_bundle.js",
     );
     expect(worker.createFromOptions).toHaveBeenCalledTimes(1);
+    expect(worker.createFromOptions.mock.calls[0][0]).toEqual({
+      wasmBinaryPath: "blob:hand-worker-1",
+      wasmLoaderPath: "blob:hand-worker-2",
+    });
     expect(worker.createFromOptions.mock.calls[0][1].baseOptions.delegate).toBe(
       "CPU",
     );
@@ -91,7 +99,8 @@ describe("classic hand worker", () => {
     worker.emit({
       type: "init",
       modelAssetBuffer: new Uint8Array(8),
-      wasmBasePath: "/mediapipe/wasm",
+      wasmBinaryBuffer: new ArrayBuffer(8),
+      wasmLoaderBuffer: new ArrayBuffer(8),
       visionBundlePath: "/mediapipe/vision_bundle.js",
     });
     await vi.advanceTimersByTimeAsync(30000);
@@ -132,7 +141,8 @@ describe("classic hand worker", () => {
     worker.emit({
       type: "init",
       modelAssetBuffer: new Uint8Array(8),
-      wasmBasePath: "/mediapipe/wasm",
+      wasmBinaryBuffer: new ArrayBuffer(8),
+      wasmLoaderBuffer: new ArrayBuffer(8),
       visionBundlePath: "/mediapipe/vision_bundle.js",
     });
     await vi.waitFor(() =>
@@ -168,7 +178,8 @@ describe("classic hand worker", () => {
     worker.emit({
       type: "init",
       modelAssetBuffer: new Uint8Array(8),
-      wasmBasePath: "/mediapipe/wasm",
+      wasmBinaryBuffer: new ArrayBuffer(8),
+      wasmLoaderBuffer: new ArrayBuffer(8),
       visionBundlePath: "/mediapipe/vision_bundle.js",
     });
     await vi.waitFor(() =>

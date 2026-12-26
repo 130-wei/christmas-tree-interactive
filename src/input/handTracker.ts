@@ -44,6 +44,14 @@ export type HandTrackerStage =
   "permission" | "video" | "runtime" | "gpu" | "cpu" | "ready";
 
 const START_TIMEOUT_MS = 180000;
+const VISION_WASM_RUNTIME = WebAssembly.validate(
+  new Uint8Array([
+    0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1,
+    8, 0, 65, 0, 253, 15, 253, 98, 11,
+  ]),
+)
+  ? "vision_wasm_internal"
+  : "vision_wasm_nosimd_internal";
 const assetUrl = (path: string) => {
   const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
   url.searchParams.set("v", APP_CONFIG.commit);
@@ -90,11 +98,11 @@ async function raceAssetSources<T>(
 
 function fetchWasmFileset(basePath: string) {
   return async (signal: AbortSignal) => {
-    const [buffer] = await Promise.all([
-      fetchAssetBuffer(`${basePath}/vision_wasm_internal.wasm`, signal),
-      fetchAssetBuffer(`${basePath}/vision_wasm_internal.js`, signal),
+    const [binaryBuffer, loaderBuffer] = await Promise.all([
+      fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.wasm`, signal),
+      fetchAssetBuffer(`${basePath}/${VISION_WASM_RUNTIME}.js`, signal),
     ]);
-    return { basePath, buffer };
+    return { binaryBuffer, loaderBuffer };
   };
 }
 
@@ -185,8 +193,8 @@ export class HandTracker {
       ).then((buffer) => new Uint8Array(buffer));
       const wasmPrefetch = raceAssetSources(
         APP_CONFIG.gestures.wasmBasePaths.map(fetchWasmFileset),
-      ).then(({ basePath }) => basePath);
-      const [modelAssetBuffer, wasmBasePath] = await withTimeout(
+      );
+      const [modelAssetBuffer, wasmFileset] = await withTimeout(
         Promise.all([modelPromise, wasmPrefetch]),
         Math.min(150000, timeLeft()),
         "手势模型与组件下载超时",
@@ -202,7 +210,7 @@ export class HandTracker {
       await this.initializeWorker(
         worker,
         modelAssetBuffer,
-        wasmBasePath,
+        wasmFileset,
         onStage,
         Math.min(45000, timeLeft()),
       );
@@ -220,7 +228,7 @@ export class HandTracker {
   private initializeWorker(
     worker: Worker,
     modelAssetBuffer: Uint8Array,
-    wasmBasePath: string,
+    wasmFileset: { binaryBuffer: ArrayBuffer; loaderBuffer: ArrayBuffer },
     onStage: (stage: HandTrackerStage) => void,
     timeoutMs: number,
   ) {
@@ -260,13 +268,15 @@ export class HandTracker {
         {
           type: "init",
           modelAssetBuffer,
-          wasmBasePath: new URL(
-            wasmBasePath,
-            globalThis.location?.href ?? "http://localhost/",
-          ).href,
+          wasmBinaryBuffer: wasmFileset.binaryBuffer,
+          wasmLoaderBuffer: wasmFileset.loaderBuffer,
           visionBundlePath: assetUrl(APP_CONFIG.gestures.visionBundlePath),
         },
-        [modelAssetBuffer.buffer],
+        [
+          modelAssetBuffer.buffer,
+          wasmFileset.binaryBuffer,
+          wasmFileset.loaderBuffer,
+        ],
       );
     });
   }

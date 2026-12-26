@@ -35,7 +35,8 @@ function withTimeout(promise, timeoutMs, message, onLateValue) {
 }
 
 async function createHandLandmarker(
-  wasmBasePath,
+  wasmBinaryBuffer,
+  wasmLoaderBuffer,
   modelAssetBuffer,
   visionBundlePath,
 ) {
@@ -43,8 +44,21 @@ async function createHandLandmarker(
     importScripts(visionBundlePath);
     libraryLoaded = true;
   }
-  const { FilesetResolver, HandLandmarker } = exports;
-  const fileset = await FilesetResolver.forVisionTasks(wasmBasePath);
+  const { HandLandmarker } = exports;
+  const wasmBinaryUrl = URL.createObjectURL(
+    new Blob([wasmBinaryBuffer], { type: "application/wasm" }),
+  );
+  const wasmLoaderUrl = URL.createObjectURL(
+    new Blob([wasmLoaderBuffer], { type: "text/javascript" }),
+  );
+  const releaseUrls = () => {
+    URL.revokeObjectURL(wasmBinaryUrl);
+    URL.revokeObjectURL(wasmLoaderUrl);
+  };
+  const fileset = {
+    wasmBinaryPath: wasmBinaryUrl,
+    wasmLoaderPath: wasmLoaderUrl,
+  };
   const options = {
     baseOptions: { modelAssetBuffer, delegate: "CPU" },
     runningMode: "VIDEO",
@@ -53,15 +67,19 @@ async function createHandLandmarker(
     minHandPresenceConfidence: 0.5,
     minTrackingConfidence: 0.5,
   };
+  let creating = null;
   try {
     self.postMessage({ type: "stage", stage: "cpu" });
+    creating = HandLandmarker.createFromOptions(fileset, options);
+    void creating.then(releaseUrls, releaseUrls);
     return await withTimeout(
-      HandLandmarker.createFromOptions(fileset, options),
+      creating,
       30000,
       "手势模型初始化超时，请重试",
       (lateLandmarker) => lateLandmarker.close(),
     );
   } catch (error) {
+    if (!creating) releaseUrls();
     throw new Error(`手势模型未能启动：${serializeError(error)}`);
   }
 }
@@ -70,7 +88,8 @@ self.addEventListener("message", (event) => {
   const message = event.data;
   if (message.type === "init") {
     void createHandLandmarker(
-      message.wasmBasePath,
+      message.wasmBinaryBuffer,
+      message.wasmLoaderBuffer,
       message.modelAssetBuffer,
       message.visionBundlePath,
     )
