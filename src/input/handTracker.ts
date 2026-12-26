@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../config";
+import visionBundleSource from "../../node_modules/@mediapipe/tasks-vision/vision_bundle.cjs?raw";
 import {
   combineHands,
   measureDoubleHandSpread,
@@ -7,6 +8,7 @@ import {
 import { classifyHand } from "../gestures/classifier";
 import type { GestureInput, HandReading, Landmark } from "../types";
 import { withTimeout } from "./withTimeout";
+import handWorkerSource from "./handWorker.js?raw";
 
 const CONNECTIONS = [
   [0, 1],
@@ -52,12 +54,6 @@ const VISION_WASM_RUNTIME = WebAssembly.validate(
 )
   ? "vision_wasm_internal"
   : "vision_wasm_nosimd_internal";
-const assetUrl = (path: string) => {
-  const url = new URL(path, globalThis.location?.href ?? "http://localhost/");
-  url.searchParams.set("v", APP_CONFIG.commit);
-  return url.href;
-};
-
 async function fetchAssetBuffer(url: string) {
   const response = await fetch(url, { cache: "force-cache" });
   if (!response.ok)
@@ -188,10 +184,14 @@ export class HandTracker {
         "手势模型与组件下载超时",
       );
       assertCurrent();
-      const worker = new Worker(assetUrl(APP_CONFIG.gestures.workerPath), {
+      const workerSourceUrl = URL.createObjectURL(
+        new Blob([handWorkerSource], { type: "text/javascript" }),
+      );
+      const worker = new Worker(workerSourceUrl, {
         type: "classic",
         name: "christmas-hand-tracking",
       });
+      URL.revokeObjectURL(workerSourceUrl);
       this.worker = worker;
       worker.addEventListener("message", this.handleWorkerMessage);
       worker.addEventListener("error", this.handleWorkerError);
@@ -258,7 +258,7 @@ export class HandTracker {
           modelAssetBuffer,
           wasmBinaryBuffer: wasmFileset.binaryBuffer,
           wasmLoaderBuffer: wasmFileset.loaderBuffer,
-          visionBundlePath: assetUrl(APP_CONFIG.gestures.visionBundlePath),
+          visionBundleSource,
         },
         [
           modelAssetBuffer.buffer,

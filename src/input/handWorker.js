@@ -1,3 +1,5 @@
+/* global self, importScripts, URL, Blob, performance, setTimeout, clearTimeout */
+
 var exports = {};
 
 let landmarker = null;
@@ -38,10 +40,14 @@ async function createHandLandmarker(
   wasmBinaryBuffer,
   wasmLoaderBuffer,
   modelAssetBuffer,
-  visionBundlePath,
+  visionBundleSource,
 ) {
   if (!libraryLoaded) {
-    importScripts(visionBundlePath);
+    const visionBundleUrl = URL.createObjectURL(
+      new Blob([visionBundleSource], { type: "text/javascript" }),
+    );
+    importScripts(visionBundleUrl);
+    URL.revokeObjectURL(visionBundleUrl);
     libraryLoaded = true;
   }
   const { HandLandmarker } = exports;
@@ -91,7 +97,7 @@ self.addEventListener("message", (event) => {
       message.wasmBinaryBuffer,
       message.wasmLoaderBuffer,
       message.modelAssetBuffer,
-      message.visionBundlePath,
+      message.visionBundleSource,
     )
       .then((instance) => {
         landmarker = instance;

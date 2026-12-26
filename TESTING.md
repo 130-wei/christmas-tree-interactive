@@ -52,6 +52,7 @@ CI 中先构建，再以 `CI=1` 对 `dist` 执行 Playwright。测试报告位�
 - 网络轨迹还捕获到 `prefetch` 与点击后的 `fetch` 对同一模型发起两次独立下载，其中预取完成后并未可靠填充实际请求缓存。最终移除自动预取，只在用户开启手势后下载一份模型、一份 WASM 及对应加载器，避免重复流量。
 - Chromium 网络轨迹显示 Google 模型请求在命令行测速正常的情况下仍可能持续待响应，而 unpkg WASM 可稳定完成。最终模型改用 `ptmaker-vision-models@1.1.0` 的 unpkg 固定版本地址；其发布完整性哈希及本地文件计算结果均为 `+8KjAIDDxVcJO13fwzRpgTLrNBBEzO4yLM+LzzYHzeE=`（SHA-256 Base64），与项目原官方模型逐字节一致。CDN 缓存完成后完整模型实测约 3.94 秒。
 - 本机无头 Chromium 的公网下载存在明显波动，正常 Tabbit 浏览器同一最终代码则在约 7.3 秒内完成手势初始化，烟花期间识别持续且无控制台或资源错误。自动摄像头测试改为通过 Playwright 路由提供仓库内同字节模型与 WASM，保证 CI 验证的是初始化和交互逻辑而非第三方网络运气；公网资源仍由真实浏览器发布验收覆盖。
+- 正式网址再次验收发现，模型完成后即使 WASM 已改为内存 Blob，Worker 启动前的 `hand-worker.js` 或 `vision_bundle.js` 同源小脚本请求仍可能超过 45 秒。最终将 Worker 源码和 MediaPipe `vision_bundle.cjs` 通过 raw import 打包，显式创建经典 Blob Worker；Worker、运行库、WASM 加载器和 WASM 二进制全部从内存创建，彻底移除初始化阶段的脚本网络请求。Vite 默认 inline worker 会生成模块 Worker，不支持 MediaPipe 所需的 `importScripts`，因此未采用该方式。
 - 修改仅限 `public/mediapipe/hand-worker.js` 初始化策略、阶段提示和对应测试，不改变手势映射、圣诞树、烟花、照片或渲染参数。
 
 2026-12-26 单手开枪与电影感烟花迭代：

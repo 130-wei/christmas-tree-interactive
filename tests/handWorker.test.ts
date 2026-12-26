@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const workerSource = readFileSync(
-  resolve(process.cwd(), "public/mediapipe/hand-worker.js"),
+  resolve(process.cwd(), "src/input/handWorker.js"),
   "utf8",
 );
 
@@ -63,7 +63,7 @@ describe("classic hand worker", () => {
       modelAssetBuffer: new Uint8Array(8),
       wasmBinaryBuffer: new ArrayBuffer(8),
       wasmLoaderBuffer: new ArrayBuffer(8),
-      visionBundlePath: "http://localhost/mediapipe/vision_bundle.js",
+      visionBundleSource: "mock vision library",
     });
     await vi.waitFor(() =>
       expect(worker.posted.some((message) => message.type === "ready")).toBe(
@@ -72,12 +72,12 @@ describe("classic hand worker", () => {
     );
 
     expect(worker.context.importScripts).toHaveBeenCalledWith(
-      "http://localhost/mediapipe/vision_bundle.js",
+      "blob:hand-worker-1",
     );
     expect(worker.createFromOptions).toHaveBeenCalledTimes(1);
     expect(worker.createFromOptions.mock.calls[0][0]).toEqual({
-      wasmBinaryPath: "blob:hand-worker-1",
-      wasmLoaderPath: "blob:hand-worker-2",
+      wasmBinaryPath: "blob:hand-worker-2",
+      wasmLoaderPath: "blob:hand-worker-3",
     });
     expect(worker.createFromOptions.mock.calls[0][1].baseOptions.delegate).toBe(
       "CPU",
@@ -101,7 +101,7 @@ describe("classic hand worker", () => {
       modelAssetBuffer: new Uint8Array(8),
       wasmBinaryBuffer: new ArrayBuffer(8),
       wasmLoaderBuffer: new ArrayBuffer(8),
-      visionBundlePath: "/mediapipe/vision_bundle.js",
+      visionBundleSource: "mock vision library",
     });
     await vi.advanceTimersByTimeAsync(30000);
     await vi.waitFor(() =>
@@ -143,7 +143,7 @@ describe("classic hand worker", () => {
       modelAssetBuffer: new Uint8Array(8),
       wasmBinaryBuffer: new ArrayBuffer(8),
       wasmLoaderBuffer: new ArrayBuffer(8),
-      visionBundlePath: "/mediapipe/vision_bundle.js",
+      visionBundleSource: "mock vision library",
     });
     await vi.waitFor(() =>
       expect(worker.posted.some((message) => message.type === "ready")).toBe(
@@ -180,7 +180,7 @@ describe("classic hand worker", () => {
       modelAssetBuffer: new Uint8Array(8),
       wasmBinaryBuffer: new ArrayBuffer(8),
       wasmLoaderBuffer: new ArrayBuffer(8),
-      visionBundlePath: "/mediapipe/vision_bundle.js",
+      visionBundleSource: "mock vision library",
     });
     await vi.waitFor(() =>
       expect(worker.posted.some((message) => message.type === "ready")).toBe(
